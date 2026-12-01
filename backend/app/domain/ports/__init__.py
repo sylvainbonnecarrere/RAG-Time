@@ -16,7 +16,13 @@ from app.domain.ports.hybrid_search import (
     HybridSearchPort,
     compute_rrf_scores,
 )
-from app.domain.ports.llm_generator import LLMGenerationMetrics, LLMGeneratorPort
+from app.domain.ports.llm_generator import (
+    GroundedPromptBuilder,
+    LLMGenerationMetrics,
+    LLMGeneratorPort,
+    ThinkingTagStreamFilter,
+    validate_sovereign_llm_url,
+)
 from app.domain.ports.reranker import (
     RerankedChunk,
     RerankerPort,
@@ -40,6 +46,7 @@ __all__ = [
     "DryRunSimulatorPort",
     "EmbeddingModelPort",
     "ExtractedDocument",
+    "GroundedPromptBuilder",
     "HybridChunkResult",
     "HybridSearchPort",
     "LLMGenerationMetrics",
@@ -50,6 +57,7 @@ __all__ = [
     "ScoredChunk",
     "SemanticAudit",
     "TextCleanerPort",
+    "ThinkingTagStreamFilter",
     "TokenHistogram",
     "VectorStoragePort",
     "VramEstimation",
@@ -57,4 +65,5 @@ __all__ = [
     "classify_thermal_status",
     "compute_rrf_scores",
     "format_citation_label",
+    "validate_sovereign_llm_url",
 ]

@@ -22,8 +22,10 @@ import uuid
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 
+from app.core.config import settings
 from app.core.database import async_session_factory, reset_tenant_context, set_tenant_context
-from app.domain.ports.llm_generator import LLMGeneratorPort
+from app.core.metrics import TENANT_QUERIES_COUNTER
+from app.domain.ports.llm_generator import GroundedPromptBuilder, LLMGeneratorPort
 from app.domain.ports.reranker import RerankerPort
 from app.infrastructure.rag.hybrid_retriever import PgHybridRetrieverAdapter
 from app.infrastructure.rag.ollama_embedding import OllamaEmbeddingAdapter
@@ -33,6 +35,7 @@ from app.infrastructure.rag.reranker import LocalCrossEncoderAdapter
 from app.models.audit import QueryLog
 from app.models.documents import Document
 from app.models.presets import RagPreset
+from app.models.tenants import Tenant
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -58,9 +61,11 @@ class ChatStreamService:
         self,
         llm_generator: LLMGeneratorPort | None = None,
         reranker: RerankerPort | None = None,
+        prompt_builder: GroundedPromptBuilder | None = None,
     ) -> None:
         self._llm = llm_generator or OllamaLLMStreamingAdapter()
         self._reranker = reranker or LocalCrossEncoderAdapter()
+        self._prompt_builder = prompt_builder or GroundedPromptBuilder()
         self._embedding_adapter = OllamaEmbeddingAdapter()
         self._vector_storage = PgVectorStorageAdapter()
         self._hybrid_retriever = PgHybridRetrieverAdapter(
@@ -122,6 +127,7 @@ class ChatStreamService:
                     "Garde Éthique TNR-09 activé : tentative d'inférence sur tenant vierge %s sans documents.",
                     request.tenant_id,
                 )
+                TENANT_QUERIES_COUNTER.labels(tenant_id=str(request.tenant_id), status="blocked_empty_domain").inc()
                 async for frame in emit("message.failed", {
                     "error_code": "ERR_EMPTY_DOMAIN",
                     "message_user_safe": (
@@ -214,24 +220,21 @@ class ChatStreamService:
             }):
                 yield frame
 
-            # 7. Événement 04 : generation.started
-            model_name = "llama3.2:3b"
-            system_prompt = (
-                "Tu es l'assistant souverain RAGTIME. Réponds avec rigueur en t'appuyant "
-                "exclusivement sur les sources fournies. Cite précisément les documents sous forme [Document, p.X]."
-            )
+            # 7. Chargement du prompt système du domaine & Événement 04 : generation.started
+            tenant_prompt_stmt = select(Tenant.system_prompt).where(Tenant.id == request.tenant_id)
+            tenant_prompt_res = await session.execute(tenant_prompt_stmt)
+            tenant_system_prompt = tenant_prompt_res.scalar_one_or_none()
+
+            model_name = settings.OLLAMA_LLM_MODEL
+            system_prompt = self._prompt_builder.build_system_prompt(tenant_system_prompt)
             async for frame in emit("generation.started", {
                 "model": model_name,
-                "system_prompt_tokens": len(system_prompt.split()),
+                "system_prompt_tokens": self._prompt_builder.estimate_tokens(system_prompt),
             }):
                 yield frame
 
-            # Construction du contexte pour le prompt LLM
-            context_blocks = []
-            for r in reranked_chunks:
-                context_blocks.append(f"Source {r.citation_label}:\n{r.content}")
-            rag_context = "\n\n---\n\n".join(context_blocks)
-            llm_prompt = f"Contexte documentaire certifié :\n{rag_context}\n\nQuestion de l'utilisateur : {request.query}"
+            # Construction du prompt strictement ancré aux extraits certifiés
+            llm_prompt = self._prompt_builder.build_grounded_prompt(request.query, reranked_chunks)
 
             # 8. Événement 05 : generation.delta (Streaming par tokens/mots)
             accumulated_response: list[str] = []
@@ -289,12 +292,14 @@ class ChatStreamService:
             )
             session.add(query_log)
             await session.commit()
+            TENANT_QUERIES_COUNTER.labels(tenant_id=str(request.tenant_id), status="completed").inc()
 
         except asyncio.CancelledError:
             logger.info("Flux SSE annulé par le client pour la requête %s", message_id)
             raise
         except Exception:
             logger.exception("Erreur d'exécution dans le flux SSE")
+            TENANT_QUERIES_COUNTER.labels(tenant_id=str(request.tenant_id), status="failed").inc()
             async for frame in emit("message.failed", {
                 "error_code": "ERR_STREAM_FAILED",
                 "message_user_safe": "Une erreur inattendue est survenue lors de l'inférence streaming.",

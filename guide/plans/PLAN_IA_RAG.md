@@ -126,17 +126,18 @@
 
 ### Jalon Inférence Locale, Guardrails & Simulation (Priorité 3)
 
-#### US-IA-07 : Connecteur LLM Inférence Locale Ollama / Llama 3.2:3B sans Pensée Simulée
+#### US-IA-07 : Connecteur LLM Inférence Locale Ollama / Llama 3.2:3B sans Pensée Simulée [STATUT : VALIDÉ (JALON 3)]
 - **User Story :** En tant qu'utilisateur interrogeant le système, je veux que le prompt enrichi (instruction système du domaine + chunks certifiés du tenant) soit transmis au modèle local Llama 3.2:3B Instruct via Ollama et que la réponse soit streamée token par token sans aucune fausse chaîne de réflexion inventée.
 - **Tâche PR :** `feat(rag-llm-inference): local Ollama Llama 3.2 streaming connector with strictly grounded prompt injection`
-- **Pattern & SOLID :** *Adapter Pattern*, *Template Method Pattern*.
+- **Pattern & SOLID :** *Adapter Pattern*, *Template Method / Builder Pattern* (`GroundedPromptBuilder`), *Streaming FSM Filter* (`ThinkingTagStreamFilter`).
 - **Critères d'Acceptation :**
-  - Confinement strict du prompt aux seuls extraits sourcés (consigne impérative de silence si l'information n'est pas dans le contexte).
-  - Streaming asynchrone des deltas textuels sans latence de mise en mémoire tampon.
-  - Calcul en direct du Time-To-First-Token (TTFT) et du débit en tokens/seconde.
-- **Tests Préalables (TDD - Pytest) :**
-  - `test_ollama_streaming.py` : Streaming de tokens avec mock local mesurant le TTFT et le débit.
-  - `tnr_no_fake_cot.py` (TNR-10) : Vérification de l'absence de fausses chaînes de pensée.
+  - Confinement strict du prompt aux seuls extraits sourcés avec injection dynamique de `Tenant.system_prompt` et consigne impérative de silence hors contexte.
+  - Streaming asynchrone des deltas textuels avec filtre FSM temps réel neutralisant les balises `<think>` / `<thought>` même fragmentées (**Zéro Pensée Simulée — TNR-10**).
+  - Verrouillage de souveraineté (`validate_sovereign_llm_url`) bloquant tout endpoint LLM cloud externe.
+  - Calcul en direct du TTFT (`perf_counter`), exploitation des compteurs natifs Ollama (`eval_count`, `eval_duration`), export Prometheus (`record_ttft`, `record_tokens_per_sec`, `TENANT_QUERIES_COUNTER`) et fallback déterministe ancré sur `[Document, p.X]`.
+- **Tests Préalables & Preuve de Validation :**
+  - [backend/tests/test_ollama_streaming.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/tests/test_ollama_streaming.py) : 6/6 tests PASS (PromptBuilder, filtre CoT fragmenté, souveraineté URL, streaming NDJSON mocké + Prometheus, fallback ancré, injection `Tenant.system_prompt` via `/api/v1/chat/stream`), couplé à `test_sse_stream.py` (4/4 PASS), `ruff` & `mypy` 0 erreur.
+  - Implémentation : [backend/app/domain/ports/llm_generator.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/app/domain/ports/llm_generator.py), [backend/app/infrastructure/rag/ollama_llm.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/app/infrastructure/rag/ollama_llm.py) et [backend/app/services/chat_stream_service.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/app/services/chat_stream_service.py).
 
 #### US-IA-08 : Moteur de Simulation Dry-Run Pré-Indexation (Calcul Tokens & VRAM) [STATUT : VALIDÉ (JALON 2)]
 - **User Story :** En tant qu'analyste RAG, je veux exécuter une simulation complète en mémoire sur un document brut pour auditer le partitionnement, la répartition des tokens et l'empreinte VRAM pgvector HNSW avant de déclencher la vectorisation définitive.
