@@ -196,17 +196,17 @@
   - `backend/tests/test_sse_stream.py` : Validation des 4 tests nominaux, garde éthique, reconnexion Last-Event-ID et endpoint conversationnel (4/4 PASS).
   - Non-régression globale : 135/135 tests Pytest PASS (100%), 31/31 TNRs validés (100%).
 
-#### US-BACK-10 : CRUD des Presets Nommés par Domaine & Sélecteur par Défaut (TNR-31)
+#### US-BACK-10 : CRUD des Presets Nommés par Domaine & Sélecteur par Défaut (TNR-31) [VALIDÉ]
 - **User Story :** En tant qu'administrateur de domaine, je veux créer, consulter, nommer librement mes presets de retrieval (Top-K, seuil cosinus, Cross-Encoder), désigner le preset par défaut et récupérer les 3 presets d'usine lors de la création d'un domaine.
 - **Tâche PR :** `feat(presets-api): named preset lifecycle management, default preset selection, and factory presets seeding`
-- **Pattern & SOLID :** *Repository Pattern*, *Factory Pattern*.
+- **Pattern & SOLID :** *Repository Pattern*, *Factory Pattern*, *Service Pattern* (`backend/app/services/preset_service.py`).
 - **Critères d'Acceptation :**
   - Initialisation automatique des 3 presets types lors de la création d'un tenant (« Équilibré et standard » actif par défaut).
-  - Endpoint `PUT /api/v1/tenants/{id}/presets/{preset_id}/set-default` pour commuter le preset par défaut.
-  - Support de noms libres personnalisés sans suffixe de versioning rigide.
+  - Endpoints hiérarchiques `/api/v1/tenants/{id}/presets/*` (`PUT .../set-default`, `POST .../version`, `POST .../reset-factory`) et endpoints directs compatibles frontend `/api/v1/presets/*` avec isolation RLS stricte (`X-Tenant-ID` ou `?tenant_id=`).
+  - Support de noms libres personnalisés sans suffixe de versioning rigide, versionnage immuable v+1 (TNR-05), double barrière TNR-18, validation TNR-28 (`overlap < size / 2`) et gardes de suppression (preset actif / unique preset).
 - **Tests Préalables (TDD - Pytest) :**
-  - `test_preset_management.py` : Création de preset nommé et permutation du preset par défaut.
-  - `tnr_named_presets.py` (TNR-31) : Non-régression sur la synchronisation des presets par domaine.
+  - `backend/tests/test_preset_management.py` : 8/8 scénarios validés (seeding usine, noms libres, commutation atomique, révision v+1 TNR-05, gardes de suppression, isolation RLS routes directes TNR-02, reset usine, validation TNR-28).
+  - Non-régression globale : 143/143 tests Pytest PASS (100%), `ruff` & `mypy` 0 erreur, 31/31 TNRs validés (100%).
 
 #### US-BACK-11 : Endpoints de Gestion & Purge des Conversations Antérieures
 - **User Story :** En tant qu'utilisateur du chat, je veux lister, récupérer, exporter et purger mes conversations antérieures de façon sécurisée par domaine via l'API.

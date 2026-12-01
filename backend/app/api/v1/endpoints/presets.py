@@ -1,9 +1,11 @@
 """
-RAGTIME Backend API — Gestion des Presets Nommés par Domaine (US-BACK-03 & US-BACK-10)
-Garantit l'immutabilité des presets scellés (TNR-18) et le contrôle d'overlap (TNR-28).
+RAGTIME Backend API — Endpoints de Gestion des Presets RAG (US-BACK-10)
+Supporte les routes hiérarchiques /api/v1/tenants/{id}/presets/* et les routes directes /api/v1/presets/*.
+Garantit l'immutabilité scellée (TNR-18), la révision v+1 (TNR-05) et les invariants de chunking (TNR-28).
 """
 
 import uuid
+from typing import Annotated
 
 from app.core.database import get_tenant_session
 from app.models.presets import (
@@ -11,201 +13,181 @@ from app.models.presets import (
     RagPresetCreate,
     RagPresetRead,
     RagPresetUpdate,
+    RagPresetVersionCreate,
 )
-from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import func, select, text, update
-from sqlalchemy.exc import DBAPIError
+from app.services.preset_service import default_preset_service
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 
-router = APIRouter(prefix="/tenants/{tenant_id}/presets", tags=["Presets"])
+# Routeur pour les routes hiérarchiques sous /tenants/{tenant_id}/presets
+router = APIRouter(prefix="/tenants/{tenant_id}/presets", tags=["Presets RAG (Hiérarchique)"])
+
+# Routeur complémentaire pour les routes directes sous /presets (compatibilité apiClient.ts)
+flat_router = APIRouter(prefix="/presets", tags=["Presets RAG (Direct)"])
 
 
-@router.get("", response_model=list[RagPresetRead])
-async def list_presets_for_tenant(tenant_id: uuid.UUID):
-    """Liste tous les presets de chunking/retrieval rattachés à un espace de travail."""
+# ============================================================================
+# 1. ROUTES HIÉRARCHIQUES : /api/v1/tenants/{tenant_id}/presets/*
+# ============================================================================
+
+@router.get("", response_model=list[RagPresetRead], summary="Lister les presets d'un domaine")
+async def list_presets_for_tenant(tenant_id: uuid.UUID) -> list[RagPreset]:
     async with get_tenant_session(tenant_id) as session:
-        stmt = (
-            select(RagPreset)
-            .where(RagPreset.tenant_id == tenant_id)
-            .order_by(RagPreset.created_at.asc())
-        )
-        result = await session.execute(stmt)
-        return result.scalars().all()
+        return await default_preset_service.list_presets(session, tenant_id)
 
 
-@router.post("", response_model=RagPresetRead, status_code=status.HTTP_201_CREATED)
-async def create_preset(tenant_id: uuid.UUID, preset_in: RagPresetCreate):
-    """
-    Crée un nouveau preset nommé pour le tenant spécifié.
-    Valide l'invariant TNR-28 : chunk_overlap < chunk_size / 2.
-    """
+@router.get("/active", response_model=RagPresetRead, summary="Récupérer le preset actif d'un domaine")
+async def get_active_preset_for_tenant(tenant_id: uuid.UUID) -> RagPreset:
     async with get_tenant_session(tenant_id) as session:
-        # Si le preset est défini comme actif, désactive les autres presets existants
-        if preset_in.is_active:
-            await session.execute(
-                update(RagPreset)
-                .where(RagPreset.tenant_id == tenant_id)
-                .values(is_active=False)
-            )
-
-        new_preset = RagPreset(
-            tenant_id=tenant_id,
-            name=preset_in.name,
-            version=preset_in.version,
-            is_active=preset_in.is_active,
-            chunking_strategy=preset_in.chunking_strategy,
-            chunk_size=preset_in.chunk_size,
-            chunk_overlap=preset_in.chunk_overlap,
-            similarity_threshold=preset_in.similarity_threshold,
-            retrieval_top_k=preset_in.retrieval_top_k,
-            rerank_enabled=preset_in.rerank_enabled,
-            prefix_section_title=preset_in.prefix_section_title,
-            embedding_model=preset_in.embedding_model,
-            embedding_dim=preset_in.embedding_dim,
-            parent_preset_id=preset_in.parent_preset_id,
-        )
-        session.add(new_preset)
-        await session.flush()
-        return new_preset
+        return await default_preset_service.get_active_preset(session, tenant_id)
 
 
-@router.get("/{preset_id}", response_model=RagPresetRead)
-async def get_preset(tenant_id: uuid.UUID, preset_id: uuid.UUID):
-    """Récupère un preset spécifique appartenant au tenant."""
+@router.post("", response_model=RagPresetRead, status_code=status.HTTP_201_CREATED, summary="Créer un preset nommé")
+async def create_preset_for_tenant(tenant_id: uuid.UUID, preset_in: RagPresetCreate) -> RagPreset:
     async with get_tenant_session(tenant_id) as session:
-        preset = await session.get(RagPreset, preset_id)
-        if not preset or preset.tenant_id != tenant_id:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Preset introuvable pour ce domaine."
-            )
-        return preset
+        return await default_preset_service.create_preset(session, tenant_id, preset_in)
 
 
-@router.put("/{preset_id}", response_model=RagPresetRead)
-async def update_preset(
+@router.get("/{preset_id}", response_model=RagPresetRead, summary="Consulter un preset spécifique")
+async def get_preset_for_tenant(tenant_id: uuid.UUID, preset_id: uuid.UUID) -> RagPreset:
+    async with get_tenant_session(tenant_id) as session:
+        return await default_preset_service.get_preset(session, tenant_id, preset_id)
+
+
+@router.put("/{preset_id}", response_model=RagPresetRead, summary="Mettre à jour un preset (TNR-18 & TNR-28)")
+async def update_preset_for_tenant(
     tenant_id: uuid.UUID,
     preset_id: uuid.UUID,
-    preset_in: RagPresetUpdate
-):
-    """
-    Met à jour un preset existant.
-    Garantie TNR-18 (Double Barrière) :
-    1. Si le domaine contient des documents indexés, refuse toute altération in-place d'embedding/chunking.
-    2. Le trigger SQL trg_freeze_preset_on_ingested_docs protège également la BDD.
-    """
+    preset_in: RagPresetUpdate,
+) -> RagPreset:
     async with get_tenant_session(tenant_id) as session:
-        preset = await session.get(RagPreset, preset_id)
-        if not preset or preset.tenant_id != tenant_id:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Preset introuvable pour ce domaine."
-            )
+        return await default_preset_service.update_preset(session, tenant_id, preset_id, preset_in)
 
-        # 1. Barrière applicative TNR-18
-        chunk_count_stmt = text(
-            "SELECT count(*) FROM document_chunks WHERE tenant_id = :t_id"
-        )
-        chunk_count_res = await session.execute(chunk_count_stmt, {"t_id": str(tenant_id)})
-        chunks_count = chunk_count_res.scalar() or 0
 
-        update_data = preset_in.model_dump(exclude_unset=True)
-        fundamental_fields = {"chunk_size", "chunk_overlap", "embedding_model"}
-        modifies_fundamental = any(f in update_data for f in fundamental_fields)
+@router.put("/{preset_id}/set-default", response_model=RagPresetRead, summary="Désigner le preset par défaut")
+async def set_default_preset_for_tenant(tenant_id: uuid.UUID, preset_id: uuid.UUID) -> RagPreset:
+    async with get_tenant_session(tenant_id) as session:
+        return await default_preset_service.set_default_preset(session, tenant_id, preset_id)
 
-        if chunks_count > 0 and modifies_fundamental:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "code": "CANNOT_MODIFY_FROZEN_PRESET",
-                    "message": (
-                        f"Invariant TNR-18 Scellé : Ce domaine possède déjà {chunks_count} chunks indexés. "
-                        "Toute modification de taille, overlap ou modèle d'embedding in-place est formellement bloquée. "
-                        "Veuillez créer une nouvelle révision de preset."
-                    ),
-                }
-            )
 
-        # 2. Validation TNR-28 (chunk_overlap < chunk_size / 2)
-        new_size = update_data.get("chunk_size", preset.chunk_size)
-        new_overlap = update_data.get("chunk_overlap", preset.chunk_overlap)
-        if new_overlap >= (new_size / 2):
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Invariant TNR-28 Violé : chunk_overlap ({new_overlap}) doit être inférieur à chunk_size / 2 ({new_size / 2})."
-            )
+@router.post("/{preset_id}/version", response_model=RagPresetRead, status_code=status.HTTP_201_CREATED, summary="Créer une version v+1 immuable (TNR-05)")
+async def create_preset_version_for_tenant(
+    tenant_id: uuid.UUID,
+    preset_id: uuid.UUID,
+    version_in: RagPresetVersionCreate,
+) -> RagPreset:
+    async with get_tenant_session(tenant_id) as session:
+        return await default_preset_service.create_new_version(session, tenant_id, preset_id, version_in)
 
-        for field, value in update_data.items():
-            setattr(preset, field, value)
 
+@router.delete("/{preset_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Supprimer un preset")
+async def delete_preset_for_tenant(tenant_id: uuid.UUID, preset_id: uuid.UUID) -> None:
+    async with get_tenant_session(tenant_id) as session:
+        await default_preset_service.delete_preset(session, tenant_id, preset_id)
+
+
+@router.post("/reset-factory", response_model=list[RagPresetRead], summary="Rétablir les presets d'usine")
+async def reset_factory_presets_for_tenant(tenant_id: uuid.UUID) -> list[RagPreset]:
+    async with get_tenant_session(tenant_id) as session:
+        return await default_preset_service.reset_to_factory_presets(session, tenant_id)
+
+
+# ============================================================================
+# 2. ROUTES DIRECTES : /api/v1/presets/* (Compatibilité apiClient.ts)
+# ============================================================================
+
+def _resolve_tenant_for_preset(
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+    tenant_id: Annotated[uuid.UUID | None, Query()] = None,
+) -> uuid.UUID:
+    """
+    Extrait le tenant_id pour les routes directes /api/v1/presets/* sans jamais contourner la RLS :
+    priorité au query param tenant_id, puis au header X-Tenant-ID (injecté par FetchApiClient).
+    """
+    if tenant_id:
+        return tenant_id
+    if x_tenant_id:
         try:
-            session.add(preset)
-            await session.flush()
-            return preset
-        except DBAPIError as err:
-            if "CANNOT_MODIFY_FROZEN_PRESET" in str(err):
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail={
-                        "code": "CANNOT_MODIFY_FROZEN_PRESET",
-                        "message": "Blocage SQL (TNR-18) : Espace de travail alimenté. Modification du preset rejetée.",
-                    }
-                )
-            raise
-
-
-@router.put("/{preset_id}/set-default", response_model=RagPresetRead)
-async def set_default_preset(tenant_id: uuid.UUID, preset_id: uuid.UUID):
-    """
-    Désigne ce preset comme preset par défaut / actif pour le domaine
-    et désactive le statut actif des autres presets du tenant.
-    """
-    async with get_tenant_session(tenant_id) as session:
-        preset = await session.get(RagPreset, preset_id)
-        if not preset or preset.tenant_id != tenant_id:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Preset introuvable pour ce domaine."
-            )
-
-        # 1. Passer tous les presets du tenant à is_active = False
-        await session.execute(
-            update(RagPreset)
-            .where(RagPreset.tenant_id == tenant_id)
-            .values(is_active=False)
-        )
-
-        # 2. Activer le preset sélectionné
-        preset.is_active = True
-        session.add(preset)
-        await session.flush()
-        return preset
-
-
-@router.delete("/{preset_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_preset(tenant_id: uuid.UUID, preset_id: uuid.UUID):
-    """Supprime un preset s'il n'est pas le seul restant et n'est pas le preset actif."""
-    async with get_tenant_session(tenant_id) as session:
-        preset = await session.get(RagPreset, preset_id)
-        if not preset or preset.tenant_id != tenant_id:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Preset introuvable pour ce domaine."
-            )
-
-        count_stmt = select(func.count(RagPreset.id)).where(RagPreset.tenant_id == tenant_id)
-        total_presets = (await session.execute(count_stmt)).scalar() or 0
-        if total_presets <= 1:
+            return uuid.UUID(x_tenant_id)
+        except ValueError as err:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Impossible de supprimer l'unique preset restant pour ce domaine."
-            )
+                detail="En-tête X-Tenant-ID invalide (UUID attendu).",
+            ) from err
 
-        if preset.is_active:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Impossible de supprimer le preset actif. Veuillez désigner un autre preset par défaut d'abord."
-            )
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Le contexte tenant (header X-Tenant-ID ou paramètre tenant_id) est requis sous isolation RLS.",
+    )
 
-        await session.delete(preset)
-        await session.commit()
-        return
+
+ResolvedTenantDep = Annotated[uuid.UUID, Depends(_resolve_tenant_for_preset)]
+
+
+@flat_router.get("", response_model=list[RagPresetRead], summary="Lister les presets (query tenant_id)")
+async def list_presets_flat(resolved_tenant: ResolvedTenantDep) -> list[RagPreset]:
+    async with get_tenant_session(resolved_tenant) as session:
+        return await default_preset_service.list_presets(session, resolved_tenant)
+
+
+@flat_router.get("/active", response_model=RagPresetRead, summary="Récupérer le preset actif (query tenant_id)")
+async def get_active_preset_flat(resolved_tenant: ResolvedTenantDep) -> RagPreset:
+    async with get_tenant_session(resolved_tenant) as session:
+        return await default_preset_service.get_active_preset(session, resolved_tenant)
+
+
+@flat_router.post("", response_model=RagPresetRead, status_code=status.HTTP_201_CREATED, summary="Créer un preset")
+async def create_preset_flat(
+    preset_in: RagPresetCreate,
+    x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
+    tenant_id: Annotated[uuid.UUID | None, Query()] = None,
+) -> RagPreset:
+    resolved_tenant = _resolve_tenant_for_preset(x_tenant_id, preset_in.tenant_id or tenant_id)
+    async with get_tenant_session(resolved_tenant) as session:
+        return await default_preset_service.create_preset(session, resolved_tenant, preset_in)
+
+
+@flat_router.get("/{preset_id}", response_model=RagPresetRead, summary="Consulter un preset par ID")
+async def get_preset_flat(
+    preset_id: uuid.UUID,
+    resolved_tenant: ResolvedTenantDep,
+) -> RagPreset:
+    async with get_tenant_session(resolved_tenant) as tenant_sess:
+        return await default_preset_service.get_preset(tenant_sess, resolved_tenant, preset_id)
+
+
+@flat_router.put("/{preset_id}", response_model=RagPresetRead, summary="Mettre à jour un preset (TNR-18)")
+async def update_preset_flat(
+    preset_id: uuid.UUID,
+    preset_in: RagPresetUpdate,
+    resolved_tenant: ResolvedTenantDep,
+) -> RagPreset:
+    async with get_tenant_session(resolved_tenant) as tenant_sess:
+        return await default_preset_service.update_preset(tenant_sess, resolved_tenant, preset_id, preset_in)
+
+
+@flat_router.post("/{preset_id}/activate", response_model=RagPresetRead, summary="Activer un preset (alias)")
+async def activate_preset_flat(
+    preset_id: uuid.UUID,
+    resolved_tenant: ResolvedTenantDep,
+) -> RagPreset:
+    async with get_tenant_session(resolved_tenant) as tenant_sess:
+        return await default_preset_service.set_default_preset(tenant_sess, resolved_tenant, preset_id)
+
+
+@flat_router.post("/{preset_id}/version", response_model=RagPresetRead, status_code=status.HTTP_201_CREATED, summary="Créer version v+1 (alias)")
+async def create_preset_version_flat(
+    preset_id: uuid.UUID,
+    version_in: RagPresetVersionCreate,
+    resolved_tenant: ResolvedTenantDep,
+) -> RagPreset:
+    async with get_tenant_session(resolved_tenant) as tenant_sess:
+        return await default_preset_service.create_new_version(tenant_sess, resolved_tenant, preset_id, version_in)
+
+
+@flat_router.delete("/{preset_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Supprimer un preset")
+async def delete_preset_flat(
+    preset_id: uuid.UUID,
+    resolved_tenant: ResolvedTenantDep,
+) -> None:
+    async with get_tenant_session(resolved_tenant) as tenant_sess:
+        await default_preset_service.delete_preset(tenant_sess, resolved_tenant, preset_id)

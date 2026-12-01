@@ -63,3 +63,19 @@ class RagPresetUpdate(SQLModel):
     rerank_enabled: bool | None = None
     prefix_section_title: bool | None = None
     embedding_model: str | None = None
+    chunking_strategy: str | None = None
+    embedding_dim: int | None = None
+
+
+class RagPresetVersionCreate(SQLModel):
+    """Payload pour créer une révision v+1 immuable d'un preset scellé (TNR-05)."""
+    name: str | None = None
+    chunk_size: int | None = None
+    chunk_overlap: int | None = None
+    similarity_threshold: Decimal | None = None
+    retrieval_top_k: int | None = None
+    rerank_enabled: bool | None = None
+    prefix_section_title: bool | None = None
+    embedding_model: str | None = None
+    chunking_strategy: str | None = None
+    embedding_dim: int | None = None

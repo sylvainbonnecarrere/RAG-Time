@@ -4,59 +4,15 @@ Fournit les endpoints CRUD complets, le seeding des 3 presets usine et le garde-
 """
 
 import uuid
-from decimal import Decimal
 
 from app.core.database import get_db_session, get_tenant_session
-from app.models.presets import RagPreset
 from app.models.tenants import Tenant, TenantCreate, TenantRead, TenantUpdate
+from app.services.preset_service import default_preset_service
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/tenants", tags=["Tenants"])
-
-# Définition des 3 presets d'usine souverains
-FACTORY_PRESETS = [
-    {
-        "name": "Équilibré et standard",
-        "chunk_size": 512,
-        "chunk_overlap": 64,
-        "similarity_threshold": Decimal("0.700"),
-        "retrieval_top_k": 5,
-        "is_active": True,
-        "chunking_strategy": "fixed_sliding",
-        "rerank_enabled": True,
-        "prefix_section_title": True,
-        "embedding_model": "nomic-embed-text-v1.5",
-        "embedding_dim": 768,
-    },
-    {
-        "name": "Précision & Citations strictes",
-        "chunk_size": 384,
-        "chunk_overlap": 48,
-        "similarity_threshold": Decimal("0.820"),
-        "retrieval_top_k": 3,
-        "is_active": False,
-        "chunking_strategy": "semantic_markdown",
-        "rerank_enabled": True,
-        "prefix_section_title": True,
-        "embedding_model": "nomic-embed-text-v1.5",
-        "embedding_dim": 768,
-    },
-    {
-        "name": "Recherche Large & Synthèse",
-        "chunk_size": 1024,
-        "chunk_overlap": 128,
-        "similarity_threshold": Decimal("0.620"),
-        "retrieval_top_k": 8,
-        "is_active": False,
-        "chunking_strategy": "fixed_sliding",
-        "rerank_enabled": False,
-        "prefix_section_title": True,
-        "embedding_model": "nomic-embed-text-v1.5",
-        "embedding_dim": 768,
-    },
-]
 
 
 @router.get("", response_model=list[TenantRead])
@@ -97,24 +53,9 @@ async def create_tenant(
     await session.commit()
     await session.refresh(new_tenant)
 
-    # 2. Seeding des 3 presets usine sous le contexte RLS du nouveau tenant
+    # 2. Seeding des 3 presets usine sous le contexte RLS du nouveau tenant (Factory Pattern)
     async with get_tenant_session(new_tenant.id) as tenant_sess:
-        for preset_data in FACTORY_PRESETS:
-            preset = RagPreset(
-                tenant_id=new_tenant.id,
-                name=preset_data["name"],
-                chunk_size=preset_data["chunk_size"],
-                chunk_overlap=preset_data["chunk_overlap"],
-                similarity_threshold=preset_data["similarity_threshold"],
-                retrieval_top_k=preset_data["retrieval_top_k"],
-                is_active=preset_data["is_active"],
-                chunking_strategy=preset_data["chunking_strategy"],
-                rerank_enabled=preset_data["rerank_enabled"],
-                prefix_section_title=preset_data["prefix_section_title"],
-                embedding_model=preset_data["embedding_model"],
-                embedding_dim=preset_data["embedding_dim"],
-            )
-            tenant_sess.add(preset)
+        await default_preset_service.seed_factory_presets(tenant_sess, new_tenant.id)
 
     return new_tenant
 

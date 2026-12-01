@@ -1,6 +1,6 @@
 # Rapport de Certification des Tests de Non-Régression (TNR) — RAGTIME
 
-> **Date d'exécution :** 2026-11-26T09:21:44Z  
+> **Date d'exécution :** 2026-12-01T08:49:19Z  
 > **Statut Global :** **SUCCÈS (100% Validé)**  
 > **Score :** 31 / 31 (100.0%)
 
@@ -21,7 +21,7 @@
 | **TNR-11** | ✅ PASS | Sécurité Navigation & Guard d'Authentification RBAC | Contrôle d'Accès | Navigation Globale | 0.0 ms |
 | **TNR-12** | ✅ PASS | Complexité des Mots de Passe Conforme aux Recommandations ANSSI | Sécurité Accès | Auth Modal | 0.0 ms |
 | **TNR-13** | ✅ PASS | Purge Mémoire & SessionStorage à la Déconnexion | Sécurité Données | Navbar | 0.0 ms |
-| **TNR-14** | ✅ PASS | Formatage et Normalisation des Chips de Citations [Document, p.X] | Affichage Citations | Écran 1 | 0.07 ms |
+| **TNR-14** | ✅ PASS | Formatage et Normalisation des Chips de Citations [Document, p.X] | Affichage Citations | Écran 1 | 0.08 ms |
 | **TNR-15** | ✅ PASS | Rendu DOM Propre sans Warning d'Hydratation React | Qualité Frontend | Ensemble des Vues | 0.0 ms |
 | **TNR-16** | ✅ PASS | Bornes de Pagination Dynamique Universelle (page <= max_pages) | Ergonomie Tableaux | Écrans 2, 4, 5 | 0.0 ms |
 | **TNR-17** | ✅ PASS | Traçabilité des Exports Multi-Formats (Markdown, JSON, TXT) | Export Données | Écrans 1, 4, 5 | 0.0 ms |

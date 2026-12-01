@@ -89,6 +89,7 @@ async def get_tenant_session(tenant_id: uuid.UUID) -> AsyncGenerator[AsyncSessio
             # Règle vitale TNR-02 : Assainissement impératif du pool asyncpg
             try:
                 await reset_tenant_context(session)
+                await session.commit()
             except SQLAlchemyError as exc:
                 logger.warning("Échec de la réinitialisation du contexte tenant : %s", exc)
 
