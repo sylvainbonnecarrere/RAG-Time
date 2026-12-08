@@ -11,6 +11,12 @@ from app.domain.ports.dry_run import (
     TokenHistogram,
     VramEstimation,
 )
+from app.domain.ports.guardrail import (
+    EthicalGuardrailPort,
+    GuardrailAction,
+    GuardrailDecision,
+    GuardrailStatus,
+)
 from app.domain.ports.hybrid_search import (
     HybridChunkResult,
     HybridSearchPort,
@@ -45,8 +51,12 @@ __all__ = [
     "DryRunAnalysis",
     "DryRunSimulatorPort",
     "EmbeddingModelPort",
+    "EthicalGuardrailPort",
     "ExtractedDocument",
     "GroundedPromptBuilder",
+    "GuardrailAction",
+    "GuardrailDecision",
+    "GuardrailStatus",
     "HybridChunkResult",
     "HybridSearchPort",
     "LLMGenerationMetrics",

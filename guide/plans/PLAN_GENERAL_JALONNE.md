@@ -13,14 +13,14 @@ JALON 2 : PIPELINE D'INGESTION, TRAFILATURA & WORKERS ARQ (Semaine 2)
 └── IA/Backend : Simulateur Dry-Run en mémoire sans persistance (US-BACK-07, US-IA-08)
     └── JALON DE VALIDATION : Tests TNR-26, TNR-27, TNR-28, TNR-29 au vert.
 
-JALON 3 : MOTEUR VECTORIEL HYBRIDE RRF & STREAMING SSE FASTAPI (Semaine 3)
+JALON 3 : MOTEUR VECTORIEL HYBRIDE RRF & STREAMING SSE FASTAPI (Semaine 3) [VALIDÉ]
 ├── IA/RAG : Indexation pgvector HNSW 768d nomic-embed (US-IA-04) [VALIDÉ]
 ├── IA/RAG : Recherche hybride Dense/Sparse BM25 + Algorithme RRF k=60 (US-IA-05) [VALIDÉ]
 ├── IA/RAG : Re-ranking Cross-Encoder bge-reranker et calcul Δ Top-1 (US-IA-06) [VALIDÉ]
 ├── Backend : Contrôleur SSE /stream avec 8 événements et Last-Event-ID (US-BACK-09) [VALIDÉ]
 ├── Backend : Presets nommés par domaine et initialisation usine (US-BACK-10) [VALIDÉ]
-└── IA/RAG : Inférence locale Ollama Llama 3.2:3B sans pensée simulée (US-IA-07 [VALIDÉ], US-IA-09)
-    └── JALON DE VALIDATION : Tests TNR-04, TNR-06, TNR-07, TNR-09, TNR-25, TNR-31 au vert.
+└── IA/RAG : Inférence locale Ollama Llama 3.2:3B sans pensée simulée & Guardrail Éthique (US-IA-07 [VALIDÉ], US-IA-09 [VALIDÉ])
+    └── JALON DE VALIDATION : Tests TNR-04, TNR-06, TNR-07, TNR-09, TNR-10, TNR-25, TNR-31 au vert (154/154 Pytest, 31/31 TNR).
 
 JALON 4 : RACCORDEMENT FRONTEND RÉEL & VALIDATION IN-APP (Semaine 4)
 ├── Backend : Export du schéma officiel /openapi.json

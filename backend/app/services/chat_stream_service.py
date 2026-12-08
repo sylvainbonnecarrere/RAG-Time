@@ -25,19 +25,20 @@ from datetime import UTC, datetime
 from app.core.config import settings
 from app.core.database import async_session_factory, reset_tenant_context, set_tenant_context
 from app.core.metrics import TENANT_QUERIES_COUNTER
+from app.domain.ports.guardrail import EthicalGuardrailPort
 from app.domain.ports.llm_generator import GroundedPromptBuilder, LLMGeneratorPort
 from app.domain.ports.reranker import RerankerPort
+from app.infrastructure.rag.ethical_guardrail import SovereignEthicalGuardrailAdapter
 from app.infrastructure.rag.hybrid_retriever import PgHybridRetrieverAdapter
 from app.infrastructure.rag.ollama_embedding import OllamaEmbeddingAdapter
 from app.infrastructure.rag.ollama_llm import OllamaLLMStreamingAdapter
 from app.infrastructure.rag.pgvector_storage import PgVectorStorageAdapter
 from app.infrastructure.rag.reranker import LocalCrossEncoderAdapter
 from app.models.audit import QueryLog
-from app.models.documents import Document
 from app.models.presets import RagPreset
 from app.models.tenants import Tenant
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
@@ -62,10 +63,12 @@ class ChatStreamService:
         llm_generator: LLMGeneratorPort | None = None,
         reranker: RerankerPort | None = None,
         prompt_builder: GroundedPromptBuilder | None = None,
+        guardrail: EthicalGuardrailPort | None = None,
     ) -> None:
         self._llm = llm_generator or OllamaLLMStreamingAdapter()
         self._reranker = reranker or LocalCrossEncoderAdapter()
         self._prompt_builder = prompt_builder or GroundedPromptBuilder()
+        self._guardrail = guardrail or SovereignEthicalGuardrailAdapter()
         self._embedding_adapter = OllamaEmbeddingAdapter()
         self._vector_storage = PgVectorStorageAdapter()
         self._hybrid_retriever = PgHybridRetrieverAdapter(
@@ -117,23 +120,18 @@ class ChatStreamService:
         try:
             await set_tenant_context(session, request.tenant_id)
 
-            # 2. Garde Éthique Anti-Hallucination sur Domaine Vierge (TNR-09)
-            doc_count_stmt = select(func.count(Document.id)).where(Document.tenant_id == request.tenant_id)
-            doc_count_result = await session.execute(doc_count_stmt)
-            doc_count = doc_count_result.scalar_one_or_none() or 0
-
-            if doc_count == 0:
-                logger.warning(
-                    "Garde Éthique TNR-09 activé : tentative d'inférence sur tenant vierge %s sans documents.",
-                    request.tenant_id,
-                )
-                TENANT_QUERIES_COUNTER.labels(tenant_id=str(request.tenant_id), status="blocked_empty_domain").inc()
+            # 2. Garde Éthique Anti-Hallucination sur Domaine Vierge (US-IA-09 & TNR-09)
+            domain_decision = await self._guardrail.check_domain_readiness(session, request.tenant_id)
+            if not domain_decision.allowed:
+                TENANT_QUERIES_COUNTER.labels(
+                    tenant_id=str(request.tenant_id),
+                    status=f"blocked_{domain_decision.status}",
+                ).inc()
                 async for frame in emit("message.failed", {
-                    "error_code": "ERR_EMPTY_DOMAIN",
-                    "message_user_safe": (
-                        "Ce domaine ne contient aucun document indexé. Conformément à la politique "
-                        "éthique souveraine RAGTIME, l'inférence est bloquée pour prévenir toute hallucination (TNR-09)."
-                    ),
+                    "error_code": domain_decision.error_code or "ERR_EMPTY_DOMAIN",
+                    "status": str(domain_decision.status),
+                    "action": str(domain_decision.action),
+                    "message_user_safe": domain_decision.message_user_safe,
                     "correlation_id": str(message_id),
                 }):
                     yield frame
@@ -236,30 +234,54 @@ class ChatStreamService:
             # Construction du prompt strictement ancré aux extraits certifiés
             llm_prompt = self._prompt_builder.build_grounded_prompt(request.query, reranked_chunks)
 
-            # 8. Événement 05 : generation.delta (Streaming par tokens/mots)
+            # 8. Événement 05 : generation.delta (avec garde-fou post-retrieval anti-hallucination US-IA-09)
+            context_decision = self._guardrail.check_grounded_context(reranked_chunks, min_cosine_score=0.0)
             accumulated_response: list[str] = []
             delta_index = 0
 
-            async for token in self._llm.generate_stream(
-                prompt=llm_prompt,
-                system_prompt=system_prompt,
-                model=model_name,
-            ):
-                accumulated_response.append(token)
-                async for frame in emit("generation.delta", {
-                    "text_delta": token,
-                    "index": delta_index,
-                }):
-                    yield frame
-                delta_index += 1
+            if not context_decision.allowed:
+                abstention_text = context_decision.message_user_safe or (
+                    "Aucun extrait documentaire pertinent n'a été trouvé dans le domaine actif."
+                )
+                abstention_start = time.perf_counter()
+                words = abstention_text.split(" ")
+                for i, word in enumerate(words):
+                    token = word + (" " if i < len(words) - 1 else "")
+                    accumulated_response.append(token)
+                    async for frame in emit("generation.delta", {
+                        "text_delta": token,
+                        "index": delta_index,
+                    }):
+                        yield frame
+                    delta_index += 1
+
+                full_response_text = "".join(accumulated_response)
+                total_duration = max((time.perf_counter() - abstention_start) * 1000.0, 1.0)
+                ttft = total_duration
+                total_tokens = len(words)
+                tokens_per_sec = round((total_tokens / (total_duration / 1000.0)), 2) if total_duration > 0 else 50.0
+            else:
+                async for token in self._llm.generate_stream(
+                    prompt=llm_prompt,
+                    system_prompt=system_prompt,
+                    model=model_name,
+                ):
+                    accumulated_response.append(token)
+                    async for frame in emit("generation.delta", {
+                        "text_delta": token,
+                        "index": delta_index,
+                    }):
+                        yield frame
+                    delta_index += 1
+
+                metrics = self._llm.get_last_metrics()
+                full_response_text = "".join(accumulated_response)
+                ttft = metrics.ttft_ms if metrics else 25.0
+                total_duration = metrics.total_duration_ms if metrics else 100.0
+                total_tokens = metrics.tokens_generated if metrics else len(full_response_text.split())
+                tokens_per_sec = metrics.tokens_per_second if metrics else 35.0
 
             # 9. Événement 07 : message.completed
-            metrics = self._llm.get_last_metrics()
-            full_response_text = "".join(accumulated_response)
-            ttft = metrics.ttft_ms if metrics else 25.0
-            total_duration = metrics.total_duration_ms if metrics else 100.0
-            total_tokens = metrics.tokens_generated if metrics else len(full_response_text.split())
-            tokens_per_sec = metrics.tokens_per_second if metrics else 35.0
 
             async for frame in emit("message.completed", {
                 "message_id": str(message_id),

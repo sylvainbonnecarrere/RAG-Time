@@ -154,16 +154,18 @@
   - Invariant `TNR-29` validé à 100%.
   - Implémentation : [backend/app/domain/ports/dry_run.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/app/domain/ports/dry_run.py) et [backend/app/infrastructure/rag/dry_run_simulator.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/app/infrastructure/rag/dry_run_simulator.py).
 
-#### US-IA-09 : Guardrail Éthique Anti-Hallucination & Verrouillage Domaine Vierge (TNR-09)
+#### US-IA-09 : Guardrail Éthique Anti-Hallucination & Verrouillage Domaine Vierge (TNR-09) [STATUT : VALIDÉ (JALON 3)]
 - **User Story :** En tant que responsable de la souveraineté, je veux que le pipeline RAG intercepte et bloque formellement toute tentative de génération si le domaine interrogé ne contient aucun document indexé (`documents_count == 0`), afin d'éradiquer toute hallucination hors-sol.
 - **Tâche PR :** `feat(rag-guardrail): empty-domain query interception and anti-hallucination guardrail`
-- **Pattern & SOLID :** *Interceptor Pattern*, *Fail-Safe Default*.
+- **Pattern & SOLID :** *Interceptor Pattern*, *Fail-Safe Default* (`EthicalGuardrailPort`, `SovereignEthicalGuardrailAdapter`).
 - **Critères d'Acceptation :**
-  - Interception préalable dès l'analyse de la requête.
-  - Renvoi immédiat d'un statut explicite `{"status": "no_documents_indexed", "action": "upload_required"}` sans solliciter le LLM Ollama.
-- **Tests Préalables (TDD - Pytest) :**
-  - `test_empty_domain_guard.py` : Requête sur domaine vierge rejetée immédiatement.
-  - `tnr_empty_domain_guard.py` (TNR-09) : Validation bloquante de la règle éthique.
+  - Interception préalable pré-retrieval sous isolation RLS (`check_domain_readiness`) bloquant immédiatement dès `doc_count == 0` (ou `chunk_count == 0` si indexation en attente) avant toute vectorisation ni invocation LLM.
+  - Renvoi explicite du contrat `{"status": "no_documents_indexed", "action": "upload_required"}` et de la trame SSE `message.failed` (`ERR_EMPTY_DOMAIN`).
+  - Barrière secondaire post-retrieval (`check_grounded_context`) empêchant toute génération hors-sol si 0 fragment pertinent n'est trouvé (abstention factuelle déterministe sans appel LLM).
+- **Tests Préalables & Preuve de Validation :**
+  - [backend/tests/test_empty_domain_guard.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/tests/test_empty_domain_guard.py) : 5/5 tests PASS (contrat pur `no_documents_indexed` / `upload_required`, domaine en attente vs prêt, isolation RLS inter-tenants TNR-02 + TNR-09, espion LLM confirmant 0 appel sur `/api/v1/chat/stream` vierge et sur contexte vide post-retrieval).
+  - Non-régression globale : 154/154 tests Pytest PASS (100%), `ruff` & `mypy` 0 erreur (78 fichiers), 31/31 TNRs validés (100%).
+  - Implémentation : [backend/app/domain/ports/guardrail.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/app/domain/ports/guardrail.py), [backend/app/infrastructure/rag/ethical_guardrail.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/app/infrastructure/rag/ethical_guardrail.py) et [backend/app/services/chat_stream_service.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/app/services/chat_stream_service.py).
 
 #### US-IA-10 : Traçabilité Cryptographique des Citations & Hachage SHA-256
 - **User Story :** En tant qu'auditeur légal, je veux que chaque citation restituée soit irrévocablement adossée à son extrait brut inaltéré, son numéro de page et son empreinte cryptographique SHA-256 calculée à l'ingestion, afin de garantir l'absence absolue de falsification.
