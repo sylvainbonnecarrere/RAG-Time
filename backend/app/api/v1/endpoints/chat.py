@@ -5,7 +5,7 @@ avec support des 8 événements standardisés, citations thermiques et reprise s
 """
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Any
 
 from app.services.chat_stream_service import ChatStreamRequest, ChatStreamService
 from fastapi import APIRouter, Header, Request, status
@@ -16,18 +16,24 @@ router = APIRouter(prefix="/chat", tags=["Chat & Streaming SSE"])
 # Instance singleton du service de streaming conversationnel
 chat_service = ChatStreamService()
 
+_SSE_OPENAPI_RESPONSE: dict[int | str, dict[str, Any]] = {
+    200: {
+        "description": "Flux SSE émettant les 8 événements normalisés RAGTIME",
+        "content": {
+            "text/event-stream": {
+                "schema": {"$ref": "#/components/schemas/SSEStreamEvent"},
+            }
+        },
+    }
+}
+
 
 @router.post(
     "/stream",
     summary="Flux SSE Conversationnel Standard (US-BACK-09)",
     response_class=StreamingResponse,
     status_code=status.HTTP_200_OK,
-    responses={
-        200: {
-            "description": "Flux SSE émettant les 8 événements normalisés RAGTIME",
-            "content": {"text/event-stream": {}},
-        }
-    },
+    responses=_SSE_OPENAPI_RESPONSE,
 )
 async def stream_chat(
     request_data: ChatStreamRequest,
@@ -64,12 +70,7 @@ async def stream_chat(
     summary="Flux SSE rattaché à une conversation existante (US-BACK-09)",
     response_class=StreamingResponse,
     status_code=status.HTTP_200_OK,
-    responses={
-        200: {
-            "description": "Flux SSE ordonné rattaché à l'identifiant de conversation",
-            "content": {"text/event-stream": {}},
-        }
-    },
+    responses=_SSE_OPENAPI_RESPONSE,
 )
 async def stream_conversation_chat(
     conversation_id: uuid.UUID,

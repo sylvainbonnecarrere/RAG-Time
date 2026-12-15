@@ -23,7 +23,7 @@ JALON 3 : MOTEUR VECTORIEL HYBRIDE RRF & STREAMING SSE FASTAPI (Semaine 3) [VALI
     └── JALON DE VALIDATION : Tests TNR-04, TNR-06, TNR-07, TNR-09, TNR-10, TNR-25, TNR-31 au vert (154/154 Pytest, 31/31 TNR).
 
 JALON 4 : RACCORDEMENT FRONTEND RÉEL & VALIDATION IN-APP (Semaine 4)
-├── Backend : Export du schéma officiel /openapi.json
+├── Backend : Export du schéma officiel /openapi.json [VALIDÉ]
 ├── Frontend : Régénération des types TypeScript (npm run generate:api)
 ├── Frontend : Raccordement direct d'apiClient.ts et useSSEStream.ts aux endpoints réels
 └── Frontend/QA : Exécution des 29 tests sur LiveTestConsole.tsx

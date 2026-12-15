@@ -231,6 +231,16 @@
   - `test_tenant_delete_guard.py` : Tentative de suppression du dernier domaine levant une erreur 400.
   - `tnr_domain_delete_guard.py` (TNR-10) : Non-régression sur le blocage de sécurité.
 
+#### US-BACK-OPENAPI (Jalon 4) : Export Officiel du Contrat `/openapi.json` & Garde CI `TNR-01` [VALIDÉ]
+- **User Story :** En tant qu'architecture Frontend/Backend contract-first, je veux exporter un schéma `/openapi.json` officiel déterministe typant 100 % des endpoints REST et des 8 trames d'événements SSE, vérifié automatiquement contre toute dérive binaire (`TNR-01`).
+- **Tâche PR :** `feat(openapi): export official /openapi.json contract with typed SSE/auth/health schemas and TNR-01 drift check`
+- **Pattern & SOLID :** *Single Source of Truth*, *Contract-First Testing*.
+- **Livrables :**
+  - [backend/app/models/chat.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/app/models/chat.py) (`SSEEventType`, `ChunkMetadataDTO`, `MessageSourceDTO`, 8 payloads SSE, `SSEStreamEvent`, `StructuredErrorDTO`).
+  - [backend/app/main.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/app/main.py) (`RootStatusResponse`, `HealthCheckResponse`, `generate_openapi_schema()`) et [backend/app/api/v1/endpoints/auth.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/app/api/v1/endpoints/auth.py) (`LogoutResponse`, `CurrentUserResponse`).
+  - [scripts/export_openapi.py](file:///c:/AITest/RAGTIME/RAG-Time/scripts/export_openapi.py) (export hors-ligne canonique et mode `--check` pour CI) $\to$ [openapi.json](file:///c:/AITest/RAGTIME/RAG-Time/openapi.json) (`26` routes, `40` schémas).
+  - [backend/tests/test_openapi_contract.py](file:///c:/AITest/RAGTIME/RAG-Time/backend/tests/test_openapi_contract.py) : 5/5 tests PASS (`159/159` Pytest global, `ruff` & `mypy` 0 erreur sur 80 fichiers, `31/31` TNRs).
+
 ---
 
 ## 3. Matrice de Couverture des Tests de Non-Régression (TNR Backend)
@@ -258,7 +268,8 @@
 
 | Jalon Backend | Périmètre Métier & Sécurité | User Stories Couvertes | Statut |
 |---|---|---|---|
-| **Jalon 1 (Priorité 1)** | **Persistance Relationnelle & Vectorielle, RLS Multi-Tenant, Trigger TNR-18 & Socle API REST** | **US-BACK-01, US-BACK-02, US-BACK-03, US-BACK-10 (socle), US-BACK-12 (TNR-08)** |  **Terminé & Validé (18/18 Pytest OK, 31/31 TNR OK)** |
-| **Jalon 2 (Priorité 2)** | Pipeline d'Ingestion Documentaire, Trafilatura & Workers ARQ | US-BACK-04 (Upload), US-BACK-05 (Web Scrape), US-BACK-06 (ARQ), US-BACK-07 (Dry-Run) | Prêt pour implémentation |
-| **Jalon 3 (Priorité 3)** | Moteur de Recherche Hybride RRF, Re-ranking & Streaming SSE | US-BACK-08 (RRF HNSW/BM25), US-BACK-09 (SSE Streaming), US-BACK-11 (Conversations) | Planifié |
+| **Jalon 1 (Priorité 1)** | **Persistance Relationnelle & Vectorielle, RLS Multi-Tenant, Trigger TNR-18 & Socle API REST** | **US-BACK-01, US-BACK-02, US-BACK-03, US-BACK-10 (socle), US-BACK-12 (TNR-08)** | **Terminé & Validé** |
+| **Jalon 2 (Priorité 2)** | **Pipeline d'Ingestion Documentaire, Trafilatura & Workers ARQ** | **US-BACK-04, US-BACK-05, US-BACK-06, US-BACK-07** | **Terminé & Validé** |
+| **Jalon 3 (Priorité 3)** | **Moteur de Recherche Hybride RRF, Re-ranking, Streaming SSE & Presets** | **US-BACK-08, US-BACK-09, US-BACK-10** | **Terminé & Validé** |
+| **Jalon 4 (Étape 1)** | **Export Officiel `/openapi.json` & Non-Régression TNR-01** | **US-BACK-OPENAPI (26 routes, 40 schémas SSE/REST)** | **Terminé & Validé (159/159 Pytest OK, 31/31 TNR OK)** |
 

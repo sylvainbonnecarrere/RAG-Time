@@ -55,6 +55,18 @@ class UserSessionResponse(BaseModel):
     tenant_id: str | None = None
 
 
+class LogoutResponse(BaseModel):
+    status: str
+
+
+class CurrentUserResponse(BaseModel):
+    authenticated: bool
+    user_id: str | None = None
+    username: str | None = None
+    role: str | None = None
+    tenant_id: str | None = None
+
+
 @router.post("/login", response_model=UserSessionResponse)
 async def login(login_data: LoginRequest, response: Response):
     """
@@ -100,8 +112,8 @@ async def login(login_data: LoginRequest, response: Response):
     )
 
 
-@router.post("/logout")
-async def logout(response: Response):
+@router.post("/logout", response_model=LogoutResponse)
+async def logout(response: Response) -> LogoutResponse:
     """
     Révoque la session active en purgeant le cookie HTTP-Only (TNR-13).
     """
@@ -112,18 +124,18 @@ async def logout(response: Response):
         secure=COOKIE_SECURE,
         path="/",
     )
-    return {"status": "logged_out"}
+    return LogoutResponse(status="logged_out")
 
 
-@router.get("/me", response_model=dict[str, Any])
-async def get_me(current_user: dict[str, Any] = Depends(get_current_user)):
+@router.get("/me", response_model=CurrentUserResponse)
+async def get_me(current_user: dict[str, Any] = Depends(get_current_user)) -> CurrentUserResponse:
     """
     Restitue l'identité et les privilèges de la session courante issue du cookie sécurisé.
     """
-    return {
-        "authenticated": True,
-        "user_id": current_user.get("sub"),
-        "username": current_user.get("username"),
-        "role": current_user.get("role"),
-        "tenant_id": current_user.get("tenant_id"),
-    }
+    return CurrentUserResponse(
+        authenticated=True,
+        user_id=current_user.get("sub"),
+        username=current_user.get("username"),
+        role=current_user.get("role"),
+        tenant_id=current_user.get("tenant_id"),
+    )

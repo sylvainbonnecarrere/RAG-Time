@@ -3,6 +3,7 @@ RAGTIME Sovereign Backend — Passerelle API REST, Streaming SSE & Observabilit�
 """
 
 from contextlib import asynccontextmanager
+from typing import Any
 
 import httpx
 import redis.asyncio as aioredis
@@ -10,10 +11,28 @@ from app.api.v1.router import api_v1_router
 from app.core.config import settings
 from app.core.database import TenantContextMiddleware, engine
 from app.core.metrics import get_latest_metrics, update_service_health
+from app.models.chat import SSEStreamEvent, StructuredErrorDTO
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
+from pydantic import BaseModel
+from pydantic.json_schema import models_json_schema
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+
+
+class RootStatusResponse(BaseModel):
+    """Réponse typée du endpoint racine /."""
+    app: str
+    status: str
+    version: str
+    environment: str
+
+
+class HealthCheckResponse(BaseModel):
+    """Réponse typée de vérification dynamique des 4 briques socles."""
+    status: str
+    services: dict[str, str]
 
 
 @asynccontextmanager
@@ -46,18 +65,54 @@ app.add_middleware(
 app.include_router(api_v1_router)
 
 
-@app.get("/")
-async def root():
-    return {
-        "app": "RAGTIME",
-        "status": "operational",
-        "version": "1.0.0",
-        "environment": settings.RAGTIME_ENV,
-    }
+def generate_openapi_schema() -> dict[str, Any]:
+    """
+    Génère le schéma officiel OpenAPI 3.1.0 RAGTIME en intégrant les DTOs SSE
+    et les contrats d'erreur structurés (Single Source of Truth / TNR-01).
+    """
+    if app.openapi_schema is not None:
+        return app.openapi_schema
+
+    openapi_schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        description=app.description,
+        routes=app.routes,
+    )
+
+    components = openapi_schema.setdefault("components", {})
+    schemas = components.setdefault("schemas", {})
+
+    _, extra_top_schema = models_json_schema(
+        [(SSEStreamEvent, "validation"), (StructuredErrorDTO, "validation")],
+        ref_template="#/components/schemas/{model}",
+    )
+    for model_name, model_schema in extra_top_schema.get("$defs", {}).items():
+        schemas.setdefault(model_name, model_schema)
+
+    if "paths" in openapi_schema:
+        openapi_schema["paths"] = dict(sorted(openapi_schema["paths"].items()))
+    components["schemas"] = dict(sorted(schemas.items()))
+
+    app.openapi_schema = openapi_schema
+    return openapi_schema
 
 
-@app.get("/health")
-async def health_check():
+app.openapi = generate_openapi_schema  # type: ignore[method-assign]
+
+
+@app.get("/", response_model=RootStatusResponse)
+async def root() -> RootStatusResponse:
+    return RootStatusResponse(
+        app="RAGTIME",
+        status="operational",
+        version="1.0.0",
+        environment=settings.RAGTIME_ENV,
+    )
+
+
+@app.get("/health", response_model=HealthCheckResponse)
+async def health_check() -> HealthCheckResponse:
     """Vérification dynamique de l'état de santé effectif des 4 briques socles."""
     services = {
         "fastapi": "healthy",
@@ -106,10 +161,10 @@ async def health_check():
         update_service_health("redis_arq", False)
 
     all_healthy = all(status == "healthy" for status in services.values())
-    return {
-        "status": "healthy" if all_healthy else "degraded",
-        "services": services,
-    }
+    return HealthCheckResponse(
+        status="healthy" if all_healthy else "degraded",
+        services=services,
+    )
 
 
 @app.get("/metrics")
