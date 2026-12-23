@@ -2,6 +2,7 @@
 RAGTIME Sovereign Backend — Passerelle API REST, Streaming SSE & Observabilité Prometheus
 """
 
+import copy
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -99,6 +100,49 @@ def generate_openapi_schema() -> dict[str, Any]:
 
 
 app.openapi = generate_openapi_schema  # type: ignore[method-assign]
+
+
+def _strip_framework_cosmetics(node: Any) -> Any:
+    """Supprime uniquement les métadonnées cosmétiques variant selon les versions patch FastAPI/Pydantic."""
+    if isinstance(node, dict):
+        cleaned: dict[str, Any] = {}
+        is_binary_upload = node.get("format") == "binary"
+        is_decimal_str_pattern = (
+            node.get("type") == "string"
+            and isinstance(node.get("pattern"), str)
+            and node["pattern"].startswith("^(?!^[-+.]*$)")
+        )
+        for key, val in node.items():
+            if is_binary_upload and key == "contentMediaType":
+                continue
+            if is_decimal_str_pattern and key == "pattern":
+                continue
+            cleaned[key] = _strip_framework_cosmetics(val)
+        return cleaned
+    if isinstance(node, list):
+        return [_strip_framework_cosmetics(item) for item in node]
+    return node
+
+
+def normalize_openapi_for_contract_diff(schema: dict[str, Any]) -> dict[str, Any]:
+    """
+    Normalise un schéma OpenAPI pour la comparaison de contrat binaire TNR-01
+    entre environnements dev (Python 3.13) et CI (Python 3.12) sans masquer aucune
+    régression fonctionnelle (routes, méthodes, DTOs, types ou champs requis).
+    """
+    normalized = copy.deepcopy(schema)
+    schemas = normalized.get("components", {}).get("schemas", {})
+
+    validation_err = schemas.get("ValidationError")
+    if isinstance(validation_err, dict):
+        props = validation_err.get("properties")
+        if isinstance(props, dict):
+            props.pop("input", None)
+            props.pop("ctx", None)
+
+    if schemas:
+        normalized["components"]["schemas"] = _strip_framework_cosmetics(schemas)
+    return normalized
 
 
 @app.get("/", response_model=RootStatusResponse)

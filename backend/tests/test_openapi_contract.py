@@ -12,7 +12,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from app.main import app, generate_openapi_schema
+from app.main import app, generate_openapi_schema, normalize_openapi_for_contract_diff
 from httpx import ASGITransport
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -134,14 +134,26 @@ def test_openapi_includes_all_8_sse_contracts_and_mandatory_fields_tnr_01() -> N
 def test_exported_openapi_json_matches_app_schema_tnr_01() -> None:
     """
     TNR-01 : Vérifie que le fichier officiel /openapi.json existe à la racine du projet
-    et correspond bit-à-bit à la définition générée par FastAPI (détection de dérive).
+    et correspond sémantiquement au contrat généré par FastAPI (routes, DTOs, types, champs requis)
+    tout en restant tolérant aux variations cosmétiques mineures entre versions FastAPI/Pydantic.
     """
     assert OPENAPI_FILE.exists(), "Le fichier officiel /openapi.json est absent. Exécutez scripts/export_openapi.py."
-    disk_schema = json.loads(OPENAPI_FILE.read_text(encoding="utf-8"))
-    live_schema = generate_openapi_schema()
+    disk_schema = normalize_openapi_for_contract_diff(json.loads(OPENAPI_FILE.read_text(encoding="utf-8")))
+    live_schema = normalize_openapi_for_contract_diff(generate_openapi_schema())
     assert disk_schema == live_schema, (
         "Dérive détectée entre /openapi.json et app.openapi() ! Exécutez `python scripts/export_openapi.py`."
     )
+
+
+def test_openapi_normalization_still_detects_breaking_contract_changes_tnr_01() -> None:
+    """
+    TNR-01 : Vérifie que la normalisation cosmétique continue de détecter
+    immédiatement toute suppression de champ obligatoire ou de route.
+    """
+    baseline = generate_openapi_schema()
+    broken = json.loads(json.dumps(baseline))
+    broken["components"]["schemas"]["TenantRead"]["properties"].pop("slug", None)
+    assert normalize_openapi_for_contract_diff(baseline) != normalize_openapi_for_contract_diff(broken)
 
 
 @pytest.mark.asyncio

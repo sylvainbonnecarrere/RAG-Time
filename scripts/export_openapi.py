@@ -19,7 +19,7 @@ BACKEND_DIR = REPO_ROOT / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.main import generate_openapi_schema
+from app.main import generate_openapi_schema, normalize_openapi_for_contract_diff
 
 
 def render_openapi_json() -> str:
@@ -50,8 +50,8 @@ def main() -> int:
         if not target.exists():
             print(f"[ERREUR TNR-01] Fichier OpenAPI introuvable : {target}", file=sys.stderr)
             return 1
-        current = json.loads(target.read_text(encoding="utf-8"))
-        expected = json.loads(rendered)
+        current = normalize_openapi_for_contract_diff(json.loads(target.read_text(encoding="utf-8")))
+        expected = normalize_openapi_for_contract_diff(json.loads(rendered))
         if current != expected:
             print(
                 f"[ERREUR TNR-01] Dérive détectée entre {target} et le schéma FastAPI en direct. "
