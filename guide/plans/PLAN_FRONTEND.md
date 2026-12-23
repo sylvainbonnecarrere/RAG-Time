@@ -52,19 +52,19 @@ Pour garantir une maintenabilité irréprochable et faciliter les tests automati
 
 ### Phase 1 — V1 (MVP RAG)
 
-#### US-FRONT-01 : Intégration du Contrat OpenAPI & Types Générés
+#### US-FRONT-01 : Intégration du Contrat OpenAPI & Types Générés [VALIDÉ]
 - **User Story :** En tant que développeur front, je veux générer automatiquement mes types TypeScript à partir du schéma OpenAPI de FastAPI (`/openapi.json`) afin d'éliminer tout risque de désynchronisation.
-- **Tâche PR :** `feat(contracts): generate frontend types from openapi`
-- **Pattern & SOLID :** *Adapter Pattern*, *Single Source of Truth*.
+- **Tâche PR :** `feat(contracts): configure npm run generate:api, generate openapi types and strict adapters`
+- **Pattern & SOLID :** *Adapter Pattern*, *Single Source of Truth* (`src/contracts/openapi-generated.ts` + `src/contracts/api-types.ts` + `src/contracts/adapters.ts`).
 - **Critères d'Acceptation :**
-  - Script `npm run generate:api` opérationnel via `openapi-typescript`.
-  - Zéro type TypeScript dupliqué à la main dans `src/types/`.
-  - Validation stricte des payloads de requête et de réponse au `tsc --noEmit`.
-- **Tests Unitaires (Vitest) :**
-  - `contracts.test.ts` : Vérifie que le schéma TypeScript correspond fidèlement aux fixtures OpenAPI Pydantic.
-  - `adapter.test.ts` : Vérifie le mapping correct des requêtes `POST /chat` et `POST /documents/upload`.
+  - Script `npm run generate:api` opérationnel via `openapi-typescript` produisant `src/contracts/openapi-generated.ts` depuis `./openapi.json`.
+  - SSE (`SSEEventType` & 8 `*Payload`), `ChatStreamRequest`, `StructuredErrorDTO` et alias `OpenApi*` dérivés directement d'OpenAPI sans duplication manuelle.
+  - Adaptateurs purs typés dans `src/contracts/adapters.ts` validés au `npm run lint` (`tsc --noEmit`) et `npm run build` (`vite build`).
+- **Tests Unitaires & In-App :**
+  - `src/__tests__/contracts.test.ts` (5/5) : Vérifie les chemins OpenAPI, les 8 événements SSE, les schémas Pydantic v2 et le mapping strict bidirectionnel via `adapters.ts`.
+  - `src/testing/inAppTestRunner.ts` (Test `TNR-01`, suite 31/31) : Vérifie les adaptateurs OpenAPI en direct dans la console `LiveTestConsole.tsx`.
 - **Tests de Non-Régression (TNR) :**
-  - `tnr-contract-diff.test.ts` : Détection de rupture de contrat binaire dans la CI si un champ obligatoire du backend est modifié ou supprimé.
+  - `TNR-01` (`scripts/run_tnr_suite.py` + `tsc --noEmit`) : Détection de rupture de contrat dans la CI dès qu'un champ obligatoire de `/openapi.json` est modifié ou supprimé.
 
 #### US-FRONT-02 : Authentification, Sélecteur d'Espace & Gestion Complète des Domaines RAG (Création, Édition, Suppression Sécurisée)
 - **User Story :** En tant qu'utilisateur, je veux me connecter, sélectionner mon tenant actif et disposer d'une interface complète pour gérer mes domaines RAG (Santé, Recherche, Tech, Juridique, RH ou Sur-mesure) : création de nouveaux espaces, modification des prompts et consignes système, et suppression définitive d'un domaine obsolète avec un dialogue de warning explicite sur le caractère irréversible de la purge vectorielle.

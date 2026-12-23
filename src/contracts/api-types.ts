@@ -1,8 +1,43 @@
 /**
  * Schémas d'Interface OpenAPI stricts - RAGTIME (2026)
- * Générés depuis /openapi.json (FastAPI / Pydantic v2)
- * Règle d'or : Zéro typage manuel dans les composants UI
+ * Générés depuis /openapi.json (FastAPI / Pydantic v2) via `npm run generate:api`
+ * Règle d'or : Zéro typage manuel dans les composants UI — source unique ./openapi-generated
  */
+
+import type { components, paths } from './openapi-generated';
+
+export type OpenApiPaths = paths;
+export type OpenApiSchemas = components['schemas'];
+
+// Alias directs des schémas OpenAPI v3 générés (FastAPI / Pydantic v2)
+export type OpenApiTenantRead = OpenApiSchemas['TenantRead'];
+export type OpenApiTenantCreate = OpenApiSchemas['TenantCreate'];
+export type OpenApiTenantUpdate = OpenApiSchemas['TenantUpdate'];
+
+export type OpenApiRagPresetRead = OpenApiSchemas['RagPresetRead'];
+export type OpenApiRagPresetCreate = OpenApiSchemas['RagPresetCreate'];
+export type OpenApiRagPresetUpdate = OpenApiSchemas['RagPresetUpdate'];
+export type OpenApiRagPresetVersionCreate = OpenApiSchemas['RagPresetVersionCreate'];
+
+export type OpenApiDocumentRead = OpenApiSchemas['DocumentRead'];
+export type OpenApiDocumentVersionRead = OpenApiSchemas['DocumentVersionRead'];
+export type OpenApiDocumentUploadResponse = OpenApiSchemas['DocumentUploadResponse'];
+export type OpenApiDocumentScrapeRequest = OpenApiSchemas['DocumentScrapeRequest'];
+
+export type OpenApiIngestionJobRead = OpenApiSchemas['IngestionJobRead'];
+export type OpenApiDryRunSimulationRequest = OpenApiSchemas['DryRunSimulationRequest'];
+export type OpenApiDryRunSimulationResponse = OpenApiSchemas['DryRunSimulationResponse'];
+
+export type OpenApiMessageSourceDTO = OpenApiSchemas['MessageSourceDTO'];
+export type OpenApiChunkMetadataDTO = OpenApiSchemas['ChunkMetadataDTO'];
+export type OpenApiSSEStreamEvent = OpenApiSchemas['SSEStreamEvent'];
+
+export type ChatStreamRequest = OpenApiSchemas['ChatStreamRequest'];
+export type StructuredErrorDTO = OpenApiSchemas['StructuredErrorDTO'];
+export type RootStatusResponse = OpenApiSchemas['RootStatusResponse'];
+export type HealthCheckResponse = OpenApiSchemas['HealthCheckResponse'];
+export type LogoutResponse = OpenApiSchemas['LogoutResponse'];
+export type CurrentUserResponse = OpenApiSchemas['CurrentUserResponse'];
 
 export type UUID = string;
 
@@ -166,15 +201,7 @@ export interface MessageSourceDTO {
   metadata: ChunkMetadataDTO;
 }
 
-export type SSEEventType =
-  | 'message.started'
-  | 'retrieval.started'
-  | 'retrieval.completed'
-  | 'generation.started'
-  | 'generation.delta'
-  | 'sources.available'
-  | 'message.completed'
-  | 'message.failed';
+export type SSEEventType = OpenApiSchemas['SSEEventType'];
 
 export interface SSEBaseEvent<T = unknown> {
   event: SSEEventType;
@@ -182,51 +209,14 @@ export interface SSEBaseEvent<T = unknown> {
   data: T;
 }
 
-export interface MessageStartedPayload {
-  message_id: UUID;
-  conversation_id: UUID;
-  timestamp: string;
-}
-
-export interface RetrievalStartedPayload {
-  query: string;
-  top_k: number;
-  similarity_threshold: number;
-}
-
-export interface RetrievalCompletedPayload {
-  chunks_found: number;
-  candidates_evaluated: number;
-  latency_ms: number;
-}
-
-export interface GenerationStartedPayload {
-  model: string;
-  system_prompt_tokens: number;
-}
-
-export interface GenerationDeltaPayload {
-  text_delta: string;
-  index: number;
-}
-
-export interface SourcesAvailablePayload {
-  sources: MessageSourceDTO[];
-}
-
-export interface MessageCompletedPayload {
-  message_id: UUID;
-  total_tokens: number;
-  time_to_first_token_ms: number;
-  tokens_per_second: number;
-  total_duration_ms: number;
-}
-
-export interface MessageFailedPayload {
-  error_code: string;
-  message_user_safe: string;
-  correlation_id: string;
-}
+export type MessageStartedPayload = OpenApiSchemas['MessageStartedPayload'];
+export type RetrievalStartedPayload = OpenApiSchemas['RetrievalStartedPayload'];
+export type RetrievalCompletedPayload = OpenApiSchemas['RetrievalCompletedPayload'];
+export type GenerationStartedPayload = OpenApiSchemas['GenerationStartedPayload'];
+export type GenerationDeltaPayload = OpenApiSchemas['GenerationDeltaPayload'];
+export type SourcesAvailablePayload = OpenApiSchemas['SourcesAvailablePayload'];
+export type MessageCompletedPayload = OpenApiSchemas['MessageCompletedPayload'];
+export type MessageFailedPayload = OpenApiSchemas['MessageFailedPayload'];
 
 export interface ChatMessageDTO {
   id: UUID;

@@ -24,10 +24,10 @@ JALON 3 : MOTEUR VECTORIEL HYBRIDE RRF & STREAMING SSE FASTAPI (Semaine 3) [VALI
 
 JALON 4 : RACCORDEMENT FRONTEND RÉEL & VALIDATION IN-APP (Semaine 4)
 ├── Backend : Export du schéma officiel /openapi.json [VALIDÉ]
-├── Frontend : Régénération des types TypeScript (npm run generate:api)
+├── Frontend : Régénération des types TypeScript (npm run generate:api) [VALIDÉ]
 ├── Frontend : Raccordement direct d'apiClient.ts et useSSEStream.ts aux endpoints réels
-└── Frontend/QA : Exécution des 29 tests sur LiveTestConsole.tsx
-    └── JALON DE VALIDATION : 100% des tests validés sur l'interface (29/29 TNR).
+└── Frontend/QA : Exécution des 31 tests sur LiveTestConsole.tsx
+    └── JALON DE VALIDATION : 100% des tests validés sur l'interface (31/31 TNR).
 
 JALON 5 : INDUSTRIALISATION AIR-GAP, TÉLÉMÉTRIE MLOPS & CI/CD (Semaine 5)
 ├── DevOps : Workflow GitHub Actions avec tests CI sans GPU (US-DEVOPS-03, 04)

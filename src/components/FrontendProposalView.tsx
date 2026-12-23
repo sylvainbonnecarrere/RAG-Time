@@ -166,7 +166,7 @@ export const FrontendProposalView: React.FC<FrontendProposalViewProps> = ({ onNa
             <h3 className="text-lg font-bold text-zinc-100 flex items-center justify-between">
               <span>User Stories V1 & Phases Avancées (Architecture & Tests)</span>
               <span className="text-xs font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800/50 px-2.5 py-1 rounded">
-                30 Tests & TNR Validés (100% au Vert)
+                31 Tests & TNR Validés (100% au Vert)
               </span>
             </h3>
 
@@ -177,19 +177,22 @@ export const FrontendProposalView: React.FC<FrontendProposalViewProps> = ({ onNa
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-xs text-indigo-400 font-bold">US-FRONT-01</span>
                     <h4 className="font-semibold text-zinc-100 text-sm">Contrat OpenAPI & Types Générés Stricts</h4>
+                    <span className="text-[10px] font-mono text-emerald-300 bg-emerald-950/70 border border-emerald-800/60 px-1.5 py-0.5 rounded">
+                      VALIDÉ
+                    </span>
                   </div>
                   <span className="text-[11px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded">
-                    Pattern : Adapter • Single Source of Truth
+                    Pattern : Adapter • Single Source of Truth (openapi-typescript)
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                   <div className="bg-zinc-950 p-3 rounded-lg border border-zinc-900 space-y-1">
                     <span className="text-zinc-300 font-medium text-[11px] uppercase tracking-wider block">
-                      🧪 Tests Unitaires Spécifiés :
+                      🧪 Tests Unitaires & Contrats Générés :
                     </span>
                     <p className="text-zinc-400 font-mono text-[11px]">
-                      • <code>contracts.test.ts</code> : Vérification conformité DTO avec schéma OpenAPI FastAPI<br/>
-                      • <code>adapter.test.ts</code> : Mapping strict des payloads JSON Pydantic
+                      • <code>npm run generate:api</code> → <code>src/contracts/openapi-generated.ts</code><br/>
+                      • <code>contracts.test.ts</code> &amp; <code>adapters.ts</code> : Mapping strict des DTOs FastAPI Pydantic v2
                     </p>
                   </div>
                   <div className="bg-zinc-950 p-3 rounded-lg border border-zinc-900 space-y-1">
@@ -197,7 +200,7 @@ export const FrontendProposalView: React.FC<FrontendProposalViewProps> = ({ onNa
                       🛡️ Test de Non-Régression (TNR-01) :
                     </span>
                     <p className="text-zinc-400 text-[11px]">
-                      Échec automatique du build CI si un champ obligatoire du backend est renommé ou supprimé sans migration du front.
+                      Validation in-app (<code>inAppTestRunner.ts</code>) et échec automatique au <code>tsc --noEmit</code> si un champ obligatoire OpenAPI évolue sans migration du front.
                     </p>
                   </div>
                 </div>
@@ -449,9 +452,9 @@ export const FrontendProposalView: React.FC<FrontendProposalViewProps> = ({ onNa
                   <tr>
                     <td className="py-2.5 px-3 text-indigo-400 font-bold">TNR-01</td>
                     <td className="py-2.5 px-3 text-zinc-300 font-sans">Contrat OpenAPI</td>
-                    <td className="py-2.5 px-3 text-zinc-400 font-sans">Altération d'un DTO FastAPI</td>
-                    <td className="py-2.5 px-3 text-zinc-300 font-sans">Échec à la compilation front automatique</td>
-                    <td className="py-2.5 px-3 text-right text-emerald-400 font-sans">Vérifié</td>
+                    <td className="py-2.5 px-3 text-zinc-400 font-sans">Altération d'un DTO FastAPI (/openapi.json)</td>
+                    <td className="py-2.5 px-3 text-zinc-300 font-sans">Régénération openapi-generated.ts + échec tsc --noEmit / adapters</td>
+                    <td className="py-2.5 px-3 text-right text-emerald-400 font-sans">Vérifié (31/31)</td>
                   </tr>
                   <tr>
                     <td className="py-2.5 px-3 text-indigo-400 font-bold">TNR-02</td>

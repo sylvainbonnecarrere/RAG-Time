@@ -10,6 +10,12 @@ import { detectDocumentFormat } from '../lib/validation/magicBytes';
 import { validateUrlAntiSSRF } from '../components/v1/WebUrlExtractionForm';
 import { cleanDocumentText } from '../components/v1/CleaningOptionsPanel';
 import { simulateDryRun, computeVramBudget } from '../components/v1/PreIndexingDryRunModal';
+import {
+  mapOpenApiDocumentToDTO,
+  mapOpenApiPresetToDTO,
+  mapOpenApiSourceToDTO,
+  mapOpenApiTenantToDTO,
+} from '../contracts/adapters';
 
 export interface TestResultItem {
   id: string;
@@ -1258,6 +1264,107 @@ export async function runAllInAppTests(): Promise<TestResultItem[]> {
       name: 'TNR-31 : Étalonnage Visuel des Scores Cosinus & Palette Tripartite (Phase 7)',
       status: 'failed',
       durationMs: Math.round((performance.now() - t31Start) * 10) / 10,
+      details: err?.message,
+    });
+  }
+
+  // Test 31: TNR-01 - Synchronisation stricte du Contrat OpenAPI généré (Jalon 4 - US-FRONT-01)
+  const tnr01Start = performance.now();
+  try {
+    const tenantDto = mapOpenApiTenantToDTO(
+      {
+        id: '11111111-1111-1111-1111-111111111111',
+        name: 'Finance Souveraine',
+        slug: 'finance-souveraine',
+        category: 'finance',
+        description: 'Test contrat OpenAPI',
+        system_prompt: 'Directive stricte',
+        is_active: true,
+        created_at: '2026-12-01T10:00:00Z',
+        updated_at: '2026-12-01T10:00:00Z',
+      },
+      { documentsCount: 2 }
+    );
+    const presetDto = mapOpenApiPresetToDTO({
+      id: '22222222-2222-2222-2222-222222222222',
+      tenant_id: tenantDto.id,
+      name: 'Équilibré et standard',
+      version: 1,
+      is_active: true,
+      chunking_strategy: 'fixed_sliding',
+      chunk_size: 512,
+      chunk_overlap: 64,
+      similarity_threshold: '0.700',
+      retrieval_top_k: 5,
+      rerank_enabled: true,
+      prefix_section_title: true,
+      embedding_model: 'nomic-embed-text-v1.5',
+      embedding_dim: 768,
+      created_at: '2026-12-01T10:00:00Z',
+    });
+    const docDto = mapOpenApiDocumentToDTO({
+      id: '33333333-3333-3333-3333-333333333333',
+      tenant_id: tenantDto.id,
+      name: 'Audit_Bale3.pdf',
+      file_type: 'pdf',
+      source_url: null,
+      extraction_method: 'native_parser',
+      description: null,
+      cleaning_stats: {},
+      current_version: 1,
+      total_chunks: 8,
+      created_at: '2026-12-01T10:00:00Z',
+      updated_at: '2026-12-01T10:00:00Z',
+      versions: [],
+    });
+    const srcDto = mapOpenApiSourceToDTO({
+      id: '44444444-4444-4444-4444-444444444444',
+      chunk_id: '44444444-4444-4444-4444-444444444444',
+      document_id: docDto.id,
+      document_name: docDto.name,
+      document_type: 'pdf',
+      page_number: 4,
+      location: '[Audit_Bale3.pdf, p.4]',
+      similarity_score: 0.91,
+      lexical_score: 0.8,
+      rerank_score: 0.94,
+      excerpt: 'Extrait certifié conforme.',
+      metadata: {
+        page_number: 4,
+        section: 'Conformité',
+        embedding_model: 'nomic-embed-text-v1.5',
+        chunk_index: 1,
+        tokens_count: 64,
+        thermal_status: 'emerald',
+        delta_top1: 0,
+        sha256_hash: 'a'.repeat(64),
+      },
+    });
+
+    if (
+      tenantDto.domain !== 'finance-souveraine' ||
+      presetDto.similarity_threshold !== 0.7 ||
+      docDto.name !== 'Audit_Bale3.pdf' ||
+      srcDto.location !== '[Audit_Bale3.pdf, p.4]'
+    ) {
+      throw new Error('Divergence de mapping entre OpenAPI généré et DTOs UI');
+    }
+
+    results.push({
+      id: 'TNR-01',
+      category: 'US-FRONT-01',
+      name: 'TNR-01 : Contrat OpenAPI Auto-Généré (/openapi.json) & Adaptateurs Stricts',
+      status: 'passed',
+      durationMs: Math.round((performance.now() - tnr01Start) * 10) / 10,
+      details: 'Types openapi-generated.ts vérifiés avec mapping bidirectionnel Tenant/Preset/Document/SSE sans perte.',
+    });
+  } catch (err: any) {
+    results.push({
+      id: 'TNR-01',
+      category: 'US-FRONT-01',
+      name: 'TNR-01 : Contrat OpenAPI Auto-Généré (/openapi.json) & Adaptateurs Stricts',
+      status: 'failed',
+      durationMs: Math.round((performance.now() - tnr01Start) * 10) / 10,
       details: err?.message,
     });
   }

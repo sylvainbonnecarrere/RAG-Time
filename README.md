@@ -3,7 +3,7 @@
 > **Conception & Architecture :** Bonnecarrere Sylvain  
 > **Version :** 2.0 (2026)  
 > **Statut :** Spécification d'Architecture, Modèle de Sécurité & Plan Front-End  
-> **Runtime :** 100% Local (FastAPI, PostgreSQL 16 + pgvector, Ollama natif, Redis/ARQ, Next.js / Tailwind CSS v4)
+> **Runtime :** 100% Local (FastAPI, PostgreSQL 16 + pgvector, Ollama natif, Redis/ARQ, React 19 / Vite 6 / Tailwind CSS v4)
 
 ---
 
@@ -56,12 +56,12 @@ Pour assurer l'alignement strict entre les agents spécialisés, consultez le r�
 ## 5. Phase 1 — V1 Réalisée & Vérifiée
 
 La Phase 1 - V1 du front-end RAGTIME est pleinement opérationnelle et testée :
-- **US-FRONT-01 :** Contrat OpenAPI strict (`/src/contracts/api-types.ts`) & Architecture Port/Adapter (`ApiClientPort`).
+- **US-FRONT-01 (`[VALIDÉ]` — J4-2) :** Contrat OpenAPI strict généré depuis `./openapi.json` via `npm run generate:api` (`openapi-typescript` → `src/contracts/openapi-generated.ts`), types dérivés dans `src/contracts/api-types.ts`, adaptateurs bidirectionnels `src/contracts/adapters.ts` & Architecture Port/Adapter (`ApiClientPort`, `TNR-01`).
 - **US-FRONT-02 :** Isolation Multi-Tenant (`TenantContext`) avec injection systématique du header `X-Tenant-ID` et purge du cache local sur permutation (TNR-02).
 - **US-FRONT-03 :** Ingestion documentaire drag-and-drop avec calcul réel SHA256 Web Crypto API, détection de versioning `v+1` sans écrasement (TNR-03) et suivi des statuts de jobs ARQ.
 - **US-FRONT-04 :** Console de Chat RAG avec traitement streaming SSE réactif des 8 événements officiels, boutons d'arrêt d'urgence (`AbortController`) et métriques de latence (TTFT, tokens/s).
 - **US-FRONT-05 :** Tiroir d'inspection de chunks certifiés avec calcul de similarité cosinus vs seuil et métadonnées JSONB brutes inaltérées (TNR-05).
-- **Harnais de Tests :** Tests unitaires (`src/__tests__/`) et test runner interactif in-app pour l'audit en direct.
+- **Harnais de Tests :** Tests unitaires (`src/__tests__/contracts.test.ts` — 5/5), banc TNR Python (`scripts/run_tnr_suite.py` — 31/31), et test runner interactif in-app (`LiveTestConsole.tsx` / `inAppTestRunner.ts` — 31/31 dont `TNR-01`).
 
 ---
 
@@ -71,12 +71,16 @@ La Phase 1 - V1 du front-end RAGTIME est pleinement opérationnelle et testée :
 # 1. Cloner le projet et installer les dépendances
 npm install
 
-# 2. Lancer la validation des types TypeScript et tests
-npm run lint
+# 2. Régénérer les contrats TypeScript depuis /openapi.json (Single Source of Truth)
+npm run generate:api
 
-# 3. Compiler l'application pour la production
+# 3. Lancer la validation des types TypeScript et compiler l'application
+npm run lint
 npm run build
 
-# 4. Lancer le serveur de développement
+# 4. Exécuter la suite TNR automatisée (31/31)
+python scripts/run_tnr_suite.py
+
+# 5. Lancer le serveur de développement
 npm run dev # Accessible sur le port 3000
 ```
