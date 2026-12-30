@@ -3,11 +3,6 @@ Tests d'Intégration API REST SecOps — /api/v1/auth (US-SEC-02 & TNR-13)
 Vérifie la délivrance exclusive du JWT en cookie HTTP-Only, le logout et l'anti-énumération.
 """
 
-import os
-
-# Configure un mot de passe de démo factice avant l'import de l'application
-os.environ["RAGTIME_DEMO_PASSWORD"] = "test-demo-password-123"
-
 import httpx
 import pytest
 from app.core.security import COOKIE_NAME

@@ -3,12 +3,15 @@ Configuration Pytest pour le Backend RAGTIME (US-DEVOPS-04)
 Fournit les fixtures asynchrones pour tester l'API FastAPI et le Fast-Mock Ollama.
 """
 
+import os
+
 import httpx
 import pytest
 import pytest_asyncio
-from app.main import app
 from httpx import ASGITransport
 from tests.mocks.ollama_mock import FastMockOllamaClient
+
+os.environ["RAGTIME_DEMO_PASSWORD"] = "test-demo-password-123"
 
 
 @pytest.fixture
@@ -20,6 +23,8 @@ def mock_ollama():
 @pytest_asyncio.fixture
 async def async_client():
     """Client HTTP asynchrone pointant sur l'application FastAPI en mémoire (ASGI)."""
+    from app.main import app
+
     transport = ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         yield client

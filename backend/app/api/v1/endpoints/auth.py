@@ -4,7 +4,7 @@ Délivre les jetons JWT exclusivement par cookie HTTP-Only pour éradiquer tout 
 """
 
 import os
-from typing import Any
+from typing import Any, TypedDict
 
 from app.api.deps import get_current_user
 from app.core.config import settings
@@ -26,7 +26,17 @@ router = APIRouter(prefix="/auth", tags=["Authentification"])
 # En production, ces comptes de démo doivent être désactivés ou supprimés.
 _DEMO_PASSWORD = os.getenv("RAGTIME_DEMO_PASSWORD", "")
 DEFAULT_TEST_HASH = get_password_hash(_DEMO_PASSWORD) if _DEMO_PASSWORD else None
-MOCK_USERS_DB = {
+
+
+class MockUser(TypedDict):
+    id: str
+    username: str
+    hashed_password: str | None
+    role: str
+    tenant_id: str
+
+
+MOCK_USERS_DB: dict[str, MockUser] = {
     "admin@ragtime.local": {
         "id": "u-admin-01",
         "username": "admin@ragtime.local",
