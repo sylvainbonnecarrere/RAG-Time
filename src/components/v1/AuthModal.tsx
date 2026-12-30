@@ -18,7 +18,7 @@ interface AuthModalProps {
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
   const { login, isLoading, authError } = useAuth();
   const [email, setEmail] = useState('admin@ragtime.fr');
-  const [password, setPassword] = useState('SecNumCloud2026!');
+  const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
 

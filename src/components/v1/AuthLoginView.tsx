@@ -2,7 +2,9 @@
  * Vue d'Authentification Démo & POC - US-FRONT-14
  * Route : /auth/login
  * Respecte le principe de non-divulgation, sécurisation Argon2id et isolation multi-tenant.
- * Répond toujours true pour permettre à l'utilisateur de tester la connexion/déconnexion en toute autonomie.
+ * En mode démo (MemoryApiClient), tout mot de passe ≥ 6 caractères est accepté.
+ * En mode réel, les identifiants sont validés par le backend FastAPI.
+ * Aucun identifiant n'est pré-rempli ou codé en dur pour des raisons de sécurité.
  */
 
 import React, { useState, useId } from 'react';
@@ -36,7 +38,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
 }) => {
   const { login, isLoading, authError } = useAuth();
   const [email, setEmail] = useState('admin@ragtime.local');
-  const [password, setPassword] = useState('RagTime2026!SecOps');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -88,7 +90,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
 
   const handleApplyPreset = (presetEmail: string, _presetName: string) => {
     setEmail(presetEmail);
-    setPassword('RagTime2026!SecOps');
+    setPassword('');
     setErrors({});
   };
 
@@ -229,7 +231,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                   <span>Mémoriser ma session démo</span>
                 </label>
                 <span className="text-[11px] text-indigo-400">
-                  POC : Validation toujours active
+                  POC : Tout mot de passe ≥ 6 caractères est accepté en démo
                 </span>
               </div>
 
@@ -257,7 +259,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
             <div className="flex items-center justify-between text-[11px] text-zinc-400">
               <span className="flex items-center gap-1">
                 <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-                Remplissage automatique pour démo :
+                Pré-sélection du profil démo :
               </span>
               <span className="text-[10px] text-zinc-500 font-mono">1 clic</span>
             </div>

@@ -44,14 +44,14 @@ describe('J4-3 : FetchApiClient raccordé aux routes /openapi.json', () => {
     );
     try {
       const client = new FetchApiClient('/api/v1');
-      const res = await client.login('admin@ragtime.local', 'RagTime2026!SecOps');
+      const res = await client.login('admin@ragtime.local', 'test-password-123');
 
       expect(mock.calls).toHaveLength(1);
       expect(mock.calls[0].url).toBe('/api/v1/auth/login');
       expect(mock.calls[0].init?.credentials).toBe('include');
       const sentBody = JSON.parse(String(mock.calls[0].init?.body));
       expect(sentBody.username).toBe('admin@ragtime.local');
-      expect(sentBody.password).toBe('RagTime2026!SecOps');
+      expect(sentBody.password).toBe('test-password-123');
       expect(res.user.email).toBe('admin@ragtime.local');
       expect(res.token).toBe('');
     } finally {

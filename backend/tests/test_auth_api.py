@@ -20,7 +20,7 @@ async def test_auth_login_sets_http_only_cookie_and_no_body_token():
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
         login_payload = {
             "username": "admin@ragtime.local",
-            "password": "RagTime2026!SecOps",
+            "password": "test-demo-password-123",
         }
 
         # 1. Connexion
