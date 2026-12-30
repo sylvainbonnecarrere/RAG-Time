@@ -35,8 +35,8 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
   onCancel,
 }) => {
   const { login, isLoading, authError } = useAuth();
-  const [email, setEmail] = useState('admin@ragtime.fr');
-  const [password, setPassword] = useState('SecNumCloud2026!');
+  const [email, setEmail] = useState('admin@ragtime.local');
+  const [password, setPassword] = useState('RagTime2026!SecOps');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);

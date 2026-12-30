@@ -28,15 +28,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let active = true;
     const restoreSession = async () => {
       try {
+        const saved = sessionStorage.getItem('ragtime_user_session');
+        if (!saved) {
+          return;
+        }
         if (getApiMode() === 'real' && defaultApiClient.getCurrentUser) {
           const current = await defaultApiClient.getCurrentUser();
-          if (active && current) {
-            setUser(current);
-            return;
+          if (active) {
+            if (current) {
+              setUser(current);
+            } else {
+              sessionStorage.removeItem('ragtime_user_session');
+            }
           }
+          return;
         }
-        const saved = sessionStorage.getItem('ragtime_user_session');
-        if (active && saved) {
+        if (active) {
           setUser(JSON.parse(saved));
         }
       } catch {
@@ -57,7 +64,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsLoading(true);
     setAuthError(null);
     try {
-      const effectiveEmail = email.trim() || 'admin@ragtime.fr';
+      const effectiveEmail = email.trim() || 'admin@ragtime.local';
       const res = await defaultApiClient.login(effectiveEmail, password);
       const authenticatedUser: UserDTO =
         getApiMode() === 'real'
@@ -81,9 +88,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch {
         // En cas de restriction de stockage
       }
-    } catch {
+    } catch (err) {
       // Règle de sécurité 07-security-model.md : Message générique sans divulgation
       setAuthError('Identifiants invalides ou compte inactif.');
+      throw err;
     } finally {
       setIsLoading(false);
     }
