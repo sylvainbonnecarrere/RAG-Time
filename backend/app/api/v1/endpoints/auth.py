@@ -3,6 +3,7 @@ RAGTIME Backend API — Endpoints d'Authentification Souveraine & Cookies HTTP-O
 Délivre les jetons JWT exclusivement par cookie HTTP-Only pour éradiquer tout vol de session XSS (TNR-13).
 """
 
+import os
 from typing import Any
 
 from app.api.deps import get_current_user
@@ -21,9 +22,10 @@ from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/auth", tags=["Authentification"])
 
-# Utilisateurs de test souverains avec mots de passe pré-hachés en Argon2id ANSSI
-# Mot de passe par défaut : "RagTime2026!SecOps"
-DEFAULT_TEST_HASH = get_password_hash("RagTime2026!SecOps")
+# Utilisateurs de test souverains — mot de passe configurable via variable d'environnement
+# En production, ces comptes de démo doivent être désactivés ou supprimés.
+_DEMO_PASSWORD = os.getenv("RAGTIME_DEMO_PASSWORD", "")
+DEFAULT_TEST_HASH = get_password_hash(_DEMO_PASSWORD) if _DEMO_PASSWORD else None
 MOCK_USERS_DB = {
     "admin@ragtime.local": {
         "id": "u-admin-01",
@@ -75,8 +77,16 @@ async def login(login_data: LoginRequest, response: Response):
     """
     user = MOCK_USERS_DB.get(login_data.username)
 
+    # Si le mot de passe de démo n'est pas configuré, refuser toute authentification
+    if not user or not user["hashed_password"]:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Identifiants invalides.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     # Réponse uniforme anti-énumération en cas d'identifiant introuvable ou mot de passe erroné
-    if not user or not verify_password(login_data.password, user["hashed_password"]):
+    if not verify_password(login_data.password, user["hashed_password"]):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Identifiants invalides.",
