@@ -57,11 +57,11 @@ Pour assurer l'alignement strict entre les agents spécialisés, consultez le r�
 
 La Phase 1 - V1 du front-end RAGTIME est pleinement opérationnelle et testée :
 - **US-FRONT-01 (`[VALIDÉ]` — J4-2) :** Contrat OpenAPI strict généré depuis `./openapi.json` via `npm run generate:api` (`openapi-typescript` → `src/contracts/openapi-generated.ts`), types dérivés dans `src/contracts/api-types.ts`, adaptateurs bidirectionnels `src/contracts/adapters.ts` & Architecture Port/Adapter (`ApiClientPort`, `TNR-01`).
-- **US-FRONT-02 :** Isolation Multi-Tenant (`TenantContext`) avec injection systématique du header `X-Tenant-ID` et purge du cache local sur permutation (TNR-02).
-- **US-FRONT-03 :** Ingestion documentaire drag-and-drop avec calcul réel SHA256 Web Crypto API, détection de versioning `v+1` sans écrasement (TNR-03) et suivi des statuts de jobs ARQ.
-- **US-FRONT-04 :** Console de Chat RAG avec traitement streaming SSE réactif des 8 événements officiels, boutons d'arrêt d'urgence (`AbortController`) et métriques de latence (TTFT, tokens/s).
-- **US-FRONT-05 :** Tiroir d'inspection de chunks certifiés avec calcul de similarité cosinus vs seuil et métadonnées JSONB brutes inaltérées (TNR-05).
-- **Harnais de Tests :** Tests unitaires (`src/__tests__/contracts.test.ts` — 5/5), banc TNR Python (`scripts/run_tnr_suite.py` — 31/31), et test runner interactif in-app (`LiveTestConsole.tsx` / `inAppTestRunner.ts` — 31/31 dont `TNR-01`).
+- **US-FRONT-02 :** Isolation Multi-Tenant (`TenantContext`) avec injection systématique du header `X-Tenant-ID`, purge du cache local sur permutation (`TNR-02`) et sessions cookies HTTP-Only (`AuthContext`, `TNR-13`).
+- **US-FRONT-03 :** Ingestion documentaire drag-and-drop avec calcul réel SHA256 Web Crypto API, envoi `multipart/form-data` réel (`rawFile`), détection de versioning `v+1` (`TNR-03`) et suivi des jobs ARQ.
+- **US-FRONT-04 (`[VALIDÉ]` — J4-3) :** Raccordement direct de [apiClient.ts](./src/services/apiClient.ts) (`FetchApiClient` / `MemoryApiClient` via `VITE_API_MODE=real|memory`, proxy Vite `/api` -> `:8000`) et [useSSEStream.ts](./src/hooks/useSSEStream.ts) avec parseur W3C dédié ([sseParser.ts](./src/contracts/sseParser.ts)), reprise `Last-Event-ID` (`TNR-06`) et `AbortController`.
+- **US-FRONT-05 :** Tiroir d'inspection de chunks certifiés avec calcul de similarité cosinus vs seuil et métadonnées JSONB brutes inaltérées (`TNR-05`).
+- **Harnais de Tests :** Tests unitaires Jalon 4 (`contracts.test.ts`, `sseParser.test.ts`, `fetchApiClient.test.ts` — 12/12), banc TNR Python (`scripts/run_tnr_suite.py` — 31/31), et test runner interactif in-app (`LiveTestConsole.tsx` / `inAppTestRunner.ts` — 32/32 dont `TNR-01` et `TNR-06-WIRE`).
 
 ---
 
@@ -81,6 +81,9 @@ npm run build
 # 4. Exécuter la suite TNR automatisée (31/31)
 python scripts/run_tnr_suite.py
 
-# 5. Lancer le serveur de développement
+# 5. Lancer le serveur de développement (mode mémoire par défaut)
 npm run dev # Accessible sur le port 3000
+
+# 6. Ou connecter le frontend au backend FastAPI réel (http://localhost:8000)
+# VITE_API_MODE=real npm run dev
 ```

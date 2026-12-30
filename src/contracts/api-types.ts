@@ -38,6 +38,8 @@ export type RootStatusResponse = OpenApiSchemas['RootStatusResponse'];
 export type HealthCheckResponse = OpenApiSchemas['HealthCheckResponse'];
 export type LogoutResponse = OpenApiSchemas['LogoutResponse'];
 export type CurrentUserResponse = OpenApiSchemas['CurrentUserResponse'];
+export type OpenApiLoginRequest = OpenApiSchemas['LoginRequest'];
+export type OpenApiUserSessionResponse = OpenApiSchemas['UserSessionResponse'];
 
 export type UUID = string;
 

@@ -4,20 +4,62 @@
  */
 
 import {
+  ChatStreamRequest,
   ClusterTelemetryDTO,
+  CurrentUserResponse,
   DocumentDTO,
   DomainExportDTO,
   IngestionJobDTO,
   MessageSourceDTO,
+  OpenApiDocumentRead,
+  OpenApiDocumentScrapeRequest,
+  OpenApiDocumentUploadResponse,
+  OpenApiDryRunSimulationRequest,
+  OpenApiDryRunSimulationResponse,
+  OpenApiLoginRequest,
+  OpenApiRagPresetRead,
+  OpenApiTenantRead,
+  OpenApiUserSessionResponse,
   RagPresetDTO,
+  SSEEventType,
+  StructuredErrorDTO,
   TenantDTO,
   UserDTO,
   UUID,
 } from '../contracts/api-types';
+import {
+  mapCurrentUserToDTO,
+  mapOpenApiDocumentToDTO,
+  mapOpenApiIngestionJobToDTO,
+  mapOpenApiPresetToDTO,
+  mapOpenApiTenantToDTO,
+  mapPresetInputToCreate,
+  mapPresetUpdateToOpenApi,
+  mapTenantInputToCreate,
+  mapTenantUpdateToOpenApi,
+  mapUserSessionToDTO,
+} from '../contracts/adapters';
+import { readSseResponseStream } from '../contracts/sseParser';
+
+export interface StreamChatOptions {
+  domainId?: UUID;
+  conversationId?: UUID;
+  presetId?: UUID;
+  lastEventId?: string | null;
+  signal?: AbortSignal;
+}
+
+export interface StreamChatEventPayload {
+  id?: string;
+  type: SSEEventType;
+  payload: any;
+}
 
 export interface ApiClientPort {
   // Auth & Tenants / Domaines
-  login(email: string, password: string): Promise<{ user: UserDTO; token: string }>;
+  login(username: string, password?: string): Promise<{ user: UserDTO; token: string }>;
+  logout?(): Promise<void>;
+  getCurrentUser?(): Promise<UserDTO | null>;
   getTenants(): Promise<TenantDTO[]>;
   switchTenant(tenantId: UUID): void;
   getActiveTenantId(): UUID | null;
@@ -50,6 +92,7 @@ export interface ApiClientPort {
     preset: Omit<RagPresetDTO, 'id' | 'version' | 'created_at' | 'updated_at' | 'tenant_id'>
   ): Promise<RagPresetDTO>;
   deletePreset(tenantId: UUID, presetId: UUID): Promise<void>;
+  resetFactoryPresets?(tenantId: UUID): Promise<RagPresetDTO[]>;
 
   // Documents & Groupement par Domaine
   getDocuments(tenantId: UUID): Promise<DocumentDTO[]>;
@@ -64,8 +107,17 @@ export interface ApiClientPort {
       domain_id?: UUID;
       domain_name?: string;
       description?: string;
+      rawFile?: File;
     }
   ): Promise<{ document: DocumentDTO; job: IngestionJobDTO }>;
+  scrapeDocumentUrl?(
+    tenantId: UUID,
+    payload: OpenApiDocumentScrapeRequest
+  ): Promise<{ document: DocumentDTO; job: IngestionJobDTO }>;
+  simulateDryRun?(
+    tenantId: UUID,
+    payload: OpenApiDryRunSimulationRequest
+  ): Promise<OpenApiDryRunSimulationResponse>;
   getDocumentDetail(tenantId: UUID, documentId: UUID): Promise<DocumentDTO | null>;
   deleteDocument(tenantId: UUID, documentId: UUID): Promise<void>;
   deleteDocumentVersion(
@@ -83,8 +135,8 @@ export interface ApiClientPort {
   streamChat(
     query: string,
     tenantId: UUID,
-    onEvent: (event: { type: string; payload: any }) => void,
-    domainId?: UUID
+    onEvent: (event: StreamChatEventPayload) => void,
+    options?: UUID | StreamChatOptions
   ): Promise<void>;
 
   // Télémétrie, Observabilité & Export Souverain (Phase 3 - V1.2)
@@ -638,7 +690,7 @@ export class MemoryApiClient implements ApiClientPort {
   private jobs: Map<UUID, IngestionJobDTO> = new Map();
   private presets: Record<string, RagPresetDTO[]> = { ...DEFAULT_PRESETS };
 
-  async login(email: string): Promise<{ user: UserDTO; token: string }> {
+  async login(email: string, _password?: string): Promise<{ user: UserDTO; token: string }> {
     // Ne jamais divulguer l'existence du compte en cas d'erreur
     const user: UserDTO = {
       id: 'u-555-corp',
@@ -649,6 +701,14 @@ export class MemoryApiClient implements ApiClientPort {
       token: 'jwt-ragtime-2026-secure-session-token',
     };
     return { user, token: user.token! };
+  }
+
+  async logout(): Promise<void> {
+    return;
+  }
+
+  async getCurrentUser(): Promise<UserDTO | null> {
+    return null;
   }
 
   async getTenants(): Promise<TenantDTO[]> {
@@ -1314,33 +1374,63 @@ Les fragments textuels ont été découpés en blocs de 512 tokens et projetés 
   async streamChat(
     query: string,
     tenantId: UUID,
-    onEvent: (event: { type: string; payload: any }) => void
+    onEvent: (event: StreamChatEventPayload) => void,
+    options?: UUID | StreamChatOptions
   ): Promise<void> {
+    const opts: StreamChatOptions =
+      typeof options === 'string' ? { domainId: options } : options || {};
+    if (opts.signal?.aborted) return;
+
     const tenant = this.tenants.find((t) => t.id === tenantId) || this.tenants[0];
     const chunk = await this.getChunkDetail('chunk-auto-01');
+    const conversationId = opts.conversationId || `conv-${tenantId}`;
 
-    onEvent({ type: 'message.started', payload: { conversation_id: 'conv-' + tenantId, message_id: 'msg-sim' } });
-    onEvent({ type: 'retrieval.started', payload: { query, tenant_id: tenantId } });
-    onEvent({ type: 'retrieval.completed', payload: { chunks_found: 1, strategy: 'hybrid_dense_sparse' } });
-    onEvent({ type: 'sources.available', payload: { sources: [chunk] } });
-    onEvent({ type: 'generation.started', payload: { model: 'llama-3.2:3b' } });
     onEvent({
-      type: 'generation.delta',
+      id: 'evt-1',
+      type: 'message.started',
       payload: {
-        text: `D'après les documents du domaine « ${tenant.domain} » : l'analyse confirme la conformité des données indexées. [${chunk?.document_name}, p.${chunk?.page_number || 1}]`,
+        conversation_id: conversationId,
+        message_id: 'msg-sim',
+        timestamp: new Date().toISOString(),
       },
     });
     onEvent({
+      id: 'evt-2',
+      type: 'retrieval.started',
+      payload: { query, top_k: 5, similarity_threshold: 0.7 },
+    });
+    onEvent({
+      id: 'evt-3',
+      type: 'retrieval.completed',
+      payload: { chunks_found: 1, candidates_evaluated: 4, latency_ms: 24 },
+    });
+    onEvent({
+      id: 'evt-4',
+      type: 'sources.available',
+      payload: { sources: chunk ? [chunk] : [] },
+    });
+    onEvent({
+      id: 'evt-5',
+      type: 'generation.started',
+      payload: { model: 'llama-3.2:3b', system_prompt_tokens: 112 },
+    });
+    onEvent({
+      id: 'evt-6',
+      type: 'generation.delta',
+      payload: {
+        text_delta: `D'après les documents du domaine « ${tenant.domain} » : l'analyse confirme la conformité des données indexées. [${chunk?.document_name}, p.${chunk?.page_number || 1}]`,
+        index: 0,
+      },
+    });
+    onEvent({
+      id: 'evt-7',
       type: 'message.completed',
       payload: {
-        message: {
-          id: 'msg-comp',
-          conversation_id: 'conv-' + tenantId,
-          role: 'assistant',
-          content: `Réponse RAG certifiée pour le domaine « ${tenant.domain} ».`,
-          created_at: new Date().toISOString(),
-          status: 'completed',
-        },
+        message_id: 'msg-comp',
+        total_tokens: 32,
+        time_to_first_token_ms: 140,
+        tokens_per_second: 42,
+        total_duration_ms: 780,
       },
     });
   }
@@ -1454,8 +1544,9 @@ Les fragments textuels ont été découpés en blocs de 512 tokens et projetés 
 }
 
 /**
- * Client API Production (Fetch HTTP/REST) - Conforme US-FRONT-01
- * Communique avec le backend FastAPI en injectant systématiquement X-Tenant-ID
+ * Client API Production (Fetch HTTP/REST + SSE W3C) - Conforme US-FRONT-01 / J4-3
+ * Communique avec le backend FastAPI en injectant systématiquement X-Tenant-ID,
+ * les cookies HTTP-Only (credentials: 'include') et les adaptateurs OpenAPI stricts.
  */
 export class FetchApiClient implements ApiClientPort {
   private baseUrl: string;
@@ -1463,7 +1554,7 @@ export class FetchApiClient implements ApiClientPort {
   private token: string | null = null;
 
   constructor(baseUrl: string = '/api/v1') {
-    this.baseUrl = baseUrl;
+    this.baseUrl = baseUrl.replace(/\/$/, '');
   }
 
   setToken(token: string) {
@@ -1478,10 +1569,11 @@ export class FetchApiClient implements ApiClientPort {
     return this.activeTenantId;
   }
 
-  private getHeaders(): HeadersInit {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
+  private getHeaders(includeJsonContentType: boolean = true): Record<string, string> {
+    const headers: Record<string, string> = {};
+    if (includeJsonContentType) {
+      headers['Content-Type'] = 'application/json';
+    }
     if (this.activeTenantId) {
       headers['X-Tenant-ID'] = this.activeTenantId;
     }
@@ -1491,20 +1583,100 @@ export class FetchApiClient implements ApiClientPort {
     return headers;
   }
 
-  async login(email: string, password: string): Promise<{ user: UserDTO; token: string }> {
-    const res = await fetch(`${this.baseUrl}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+  private async parseErrorMessage(res: Response, fallback: string): Promise<string> {
+    try {
+      const data = await res.json();
+      if (data && typeof data === 'object') {
+        const structured = data as Partial<StructuredErrorDTO> & { detail?: unknown };
+        if (typeof structured.message_user_safe === 'string' && structured.message_user_safe) {
+          return structured.message_user_safe;
+        }
+        if (typeof structured.detail === 'string' && structured.detail) {
+          return structured.detail;
+        }
+      }
+    } catch {
+      // Réponse non-JSON
+    }
+    return `${fallback} (HTTP ${res.status})`;
+  }
+
+  private async requestJson<T>(
+    path: string,
+    init: RequestInit = {},
+    fallbackError: string = 'Erreur API RAGTIME'
+  ): Promise<T> {
+    const res = await fetch(`${this.baseUrl}${path}`, {
+      ...init,
+      credentials: 'include',
+      headers: {
+        ...this.getHeaders(true),
+        ...(init.headers as Record<string, string> | undefined),
+      },
     });
-    if (!res.ok) throw new Error('Échec d\'authentification');
-    return res.json();
+    if (!res.ok) {
+      throw new Error(await this.parseErrorMessage(res, fallbackError));
+    }
+    return (await res.json()) as T;
+  }
+
+  async login(
+    username: string,
+    password: string = ''
+  ): Promise<{ user: UserDTO; token: string }> {
+    const body: OpenApiLoginRequest = {
+      username,
+      password,
+      tenant_id: this.activeTenantId,
+    };
+    const session = await this.requestJson<OpenApiUserSessionResponse>(
+      '/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+      "Échec d'authentification"
+    );
+    const user = mapUserSessionToDTO(session, this.activeTenantId || '');
+    if (!this.activeTenantId && user.tenant_id) {
+      this.activeTenantId = user.tenant_id;
+    }
+    // TNR-13 : le JWT est conservé en cookie HTTP-Only côté serveur, jamais en JS
+    return { user, token: '' };
+  }
+
+  async logout(): Promise<void> {
+    const res = await fetch(`${this.baseUrl}/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+      headers: this.getHeaders(true),
+    });
+    this.token = null;
+    if (!res.ok) {
+      throw new Error(await this.parseErrorMessage(res, 'Échec de déconnexion'));
+    }
+  }
+
+  async getCurrentUser(): Promise<UserDTO | null> {
+    const res = await fetch(`${this.baseUrl}/auth/me`, {
+      credentials: 'include',
+      headers: this.getHeaders(true),
+    });
+    if (res.status === 401) return null;
+    if (!res.ok) {
+      throw new Error(await this.parseErrorMessage(res, 'Session invalide'));
+    }
+    const payload = (await res.json()) as CurrentUserResponse;
+    return mapCurrentUserToDTO(payload, this.activeTenantId || '');
   }
 
   async getTenants(): Promise<TenantDTO[]> {
-    const res = await fetch(`${this.baseUrl}/tenants`, { headers: this.getHeaders() });
-    if (!res.ok) throw new Error('Impossible de récupérer les espaces');
-    return res.json();
+    const list = await this.requestJson<OpenApiTenantRead[]>(
+      '/tenants',
+      {},
+      'Impossible de récupérer les espaces'
+    );
+    return list.map((t) => mapOpenApiTenantToDTO(t));
   }
 
   async createTenant(data: {
@@ -1514,78 +1686,88 @@ export class FetchApiClient implements ApiClientPort {
     description?: string;
     system_instructions?: string;
   }): Promise<TenantDTO> {
-    const res = await fetch(`${this.baseUrl}/tenants`, {
-      method: 'POST',
-      headers: this.getHeaders(),
-      body: JSON.stringify(data),
-    });
-    if (!res.ok) throw new Error('Erreur lors de la création du tenant');
-    return res.json();
+    const created = await this.requestJson<OpenApiTenantRead>(
+      '/tenants',
+      {
+        method: 'POST',
+        body: JSON.stringify(mapTenantInputToCreate(data)),
+      },
+      'Erreur lors de la création du tenant'
+    );
+    return mapOpenApiTenantToDTO(created);
   }
 
   async updateTenant(tenantId: UUID, updates: Partial<TenantDTO>): Promise<TenantDTO> {
-    const res = await fetch(`${this.baseUrl}/tenants/${tenantId}`, {
-      method: 'PATCH',
-      headers: this.getHeaders(),
-      body: JSON.stringify(updates),
-    });
-    if (!res.ok) throw new Error('Erreur lors de la mise à jour du tenant');
-    return res.json();
+    const updated = await this.requestJson<OpenApiTenantRead>(
+      `/tenants/${tenantId}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(mapTenantUpdateToOpenApi(updates)),
+      },
+      'Erreur lors de la mise à jour du tenant'
+    );
+    return mapOpenApiTenantToDTO(updated);
   }
 
   async deleteTenant(tenantId: UUID): Promise<void> {
     const res = await fetch(`${this.baseUrl}/tenants/${tenantId}`, {
       method: 'DELETE',
-      headers: this.getHeaders(),
+      credentials: 'include',
+      headers: this.getHeaders(true),
     });
-    if (!res.ok) throw new Error('Erreur lors de la suppression du tenant');
+    if (!res.ok) {
+      throw new Error(await this.parseErrorMessage(res, 'Erreur lors de la suppression du tenant'));
+    }
   }
 
   async getDocuments(tenantId: UUID): Promise<DocumentDTO[]> {
-    const res = await fetch(`${this.baseUrl}/documents?tenant_id=${tenantId}`, {
-      headers: this.getHeaders(),
-    });
-    if (!res.ok) throw new Error('Impossible de récupérer les documents');
-    return res.json();
+    const docs = await this.requestJson<OpenApiDocumentRead[]>(
+      `/tenants/${tenantId}/documents`,
+      {},
+      'Impossible de récupérer les documents'
+    );
+    return docs.map(mapOpenApiDocumentToDTO);
   }
 
   async getAllDocumentsGroupedByDomain(): Promise<
     Array<{ tenant: TenantDTO; documents: DocumentDTO[] }>
   > {
-    const res = await fetch(`${this.baseUrl}/documents/grouped-by-domain`, {
-      headers: this.getHeaders(),
-    });
-    if (!res.ok) throw new Error('Impossible de récupérer les documents groupés par domaine');
-    return res.json();
+    const tenants = await this.getTenants();
+    return Promise.all(
+      tenants.map(async (tenant) => {
+        const documents = await this.getDocuments(tenant.id);
+        return {
+          tenant: { ...tenant, documents_count: documents.length },
+          documents,
+        };
+      })
+    );
   }
 
   async getDocumentDetail(tenantId: UUID, documentId: UUID): Promise<DocumentDTO | null> {
-    const res = await fetch(`${this.baseUrl}/documents/${documentId}`, {
-      headers: this.getHeaders(),
-    });
-    if (!res.ok) return null;
-    return res.json();
+    const docs = await this.getDocuments(tenantId);
+    return docs.find((d) => d.id === documentId) || null;
   }
 
   async deleteDocument(tenantId: UUID, documentId: UUID): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/documents/${documentId}`, {
+    const res = await fetch(`${this.baseUrl}/tenants/${tenantId}/documents/${documentId}`, {
       method: 'DELETE',
-      headers: this.getHeaders(),
+      credentials: 'include',
+      headers: this.getHeaders(true),
     });
-    if (!res.ok) throw new Error('Échec de la suppression du document');
+    if (!res.ok) {
+      throw new Error(await this.parseErrorMessage(res, 'Échec de la suppression du document'));
+    }
   }
 
   async deleteDocumentVersion(
-    tenantId: UUID,
-    documentId: UUID,
-    versionNumber: number
+    _tenantId: UUID,
+    _documentId: UUID,
+    _versionNumber: number
   ): Promise<DocumentDTO> {
-    const res = await fetch(`${this.baseUrl}/documents/${documentId}/versions/${versionNumber}`, {
-      method: 'DELETE',
-      headers: this.getHeaders(),
-    });
-    if (!res.ok) throw new Error('Échec de la suppression de la version');
-    return res.json();
+    throw new Error(
+      'La suppression granulaire de version n’est pas encore exposée par le contrat /openapi.json (voir Jalon 5).'
+    );
   }
 
   async uploadDocument(
@@ -1598,48 +1780,104 @@ export class FetchApiClient implements ApiClientPort {
       domain_id?: UUID;
       domain_name?: string;
       description?: string;
+      rawFile?: File;
     }
   ): Promise<{ document: DocumentDTO; job: IngestionJobDTO }> {
-    const res = await fetch(`${this.baseUrl}/documents/upload`, {
+    const formData = new FormData();
+    const binaryFile =
+      file.rawFile ??
+      new File([new Blob([], { type: file.type || 'application/octet-stream' })], file.name, {
+        type: file.type || 'application/octet-stream',
+      });
+    formData.append('file', binaryFile);
+    if (file.sha256) {
+      formData.append('sha256', file.sha256);
+    }
+    if (file.description) {
+      formData.append('description', file.description);
+    }
+
+    const res = await fetch(`${this.baseUrl}/tenants/${tenantId}/documents/upload`, {
       method: 'POST',
-      headers: this.getHeaders(),
-      body: JSON.stringify({ tenant_id: tenantId, ...file }),
+      credentials: 'include',
+      headers: this.getHeaders(false),
+      body: formData,
     });
-    if (!res.ok) throw new Error('Échec du téléversement');
-    return res.json();
+    if (!res.ok) {
+      throw new Error(await this.parseErrorMessage(res, 'Échec du téléversement'));
+    }
+    const payload = (await res.json()) as OpenApiDocumentUploadResponse;
+    return {
+      document: mapOpenApiDocumentToDTO(payload.document),
+      job: mapOpenApiIngestionJobToDTO(payload.job),
+    };
   }
 
-  async getJobStatus(jobId: UUID): Promise<IngestionJobDTO> {
-    const res = await fetch(`${this.baseUrl}/jobs/${jobId}`, { headers: this.getHeaders() });
-    if (!res.ok) throw new Error('Impossible de récupérer le statut du job');
-    return res.json();
+  async scrapeDocumentUrl(
+    tenantId: UUID,
+    payload: OpenApiDocumentScrapeRequest
+  ): Promise<{ document: DocumentDTO; job: IngestionJobDTO }> {
+    const res = await this.requestJson<OpenApiDocumentUploadResponse>(
+      `/tenants/${tenantId}/documents/scrape`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      "Échec de l'extraction web Trafilatura"
+    );
+    return {
+      document: mapOpenApiDocumentToDTO(res.document),
+      job: mapOpenApiIngestionJobToDTO(res.job),
+    };
   }
 
-  async getChunkDetail(chunkId: UUID): Promise<MessageSourceDTO | null> {
-    const res = await fetch(`${this.baseUrl}/chunks/${chunkId}`, { headers: this.getHeaders() });
-    if (!res.ok) return null;
-    return res.json();
+  async simulateDryRun(
+    tenantId: UUID,
+    payload: OpenApiDryRunSimulationRequest
+  ): Promise<OpenApiDryRunSimulationResponse> {
+    return this.requestJson<OpenApiDryRunSimulationResponse>(
+      `/tenants/${tenantId}/documents/dry-run`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      'Échec de la simulation Dry-Run'
+    );
+  }
+
+  async getJobStatus(_jobId: UUID): Promise<IngestionJobDTO> {
+    throw new Error('Suivi unitaire /jobs/{id} non encore exposé dans /openapi.json.');
+  }
+
+  async getChunkDetail(_chunkId: UUID): Promise<MessageSourceDTO | null> {
+    return null;
   }
 
   async getPresets(tenantId: UUID): Promise<RagPresetDTO[]> {
-    const res = await fetch(`${this.baseUrl}/presets?tenant_id=${tenantId}`, { headers: this.getHeaders() });
-    if (!res.ok) throw new Error('Impossible de récupérer les presets');
-    return res.json();
+    const list = await this.requestJson<OpenApiRagPresetRead[]>(
+      `/tenants/${tenantId}/presets`,
+      {},
+      'Impossible de récupérer les presets'
+    );
+    return list.map(mapOpenApiPresetToDTO);
   }
 
   async getActivePreset(tenantId: UUID): Promise<RagPresetDTO> {
-    const res = await fetch(`${this.baseUrl}/presets/active?tenant_id=${tenantId}`, { headers: this.getHeaders() });
-    if (!res.ok) throw new Error('Impossible de récupérer le preset actif');
-    return res.json();
+    const preset = await this.requestJson<OpenApiRagPresetRead>(
+      `/tenants/${tenantId}/presets/active`,
+      {},
+      'Impossible de récupérer le preset actif'
+    );
+    return mapOpenApiPresetToDTO(preset);
   }
 
   async activatePreset(tenantId: UUID, presetId: UUID): Promise<RagPresetDTO> {
-    const res = await fetch(`${this.baseUrl}/presets/${presetId}/activate`, {
-      method: 'POST',
-      headers: this.getHeaders(),
-    });
-    if (!res.ok) throw new Error('Échec d\'activation du preset');
-    return res.json();
+    const preset = await this.requestJson<OpenApiRagPresetRead>(
+      `/tenants/${tenantId}/presets/${presetId}/set-default`,
+      { method: 'PUT' },
+      "Échec d'activation du preset"
+    );
+    return mapOpenApiPresetToDTO(preset);
   }
 
   async updatePreset(
@@ -1647,13 +1885,15 @@ export class FetchApiClient implements ApiClientPort {
     presetId: UUID,
     updates: Partial<Omit<RagPresetDTO, 'id' | 'version' | 'created_at'>>
   ): Promise<RagPresetDTO> {
-    const res = await fetch(`${this.baseUrl}/presets/${presetId}`, {
-      method: 'PUT',
-      headers: this.getHeaders(),
-      body: JSON.stringify(updates),
-    });
-    if (!res.ok) throw new Error('Échec de mise à jour du preset');
-    return res.json();
+    const preset = await this.requestJson<OpenApiRagPresetRead>(
+      `/tenants/${tenantId}/presets/${presetId}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(mapPresetUpdateToOpenApi(updates)),
+      },
+      'Échec de mise à jour du preset'
+    );
+    return mapOpenApiPresetToDTO(preset);
   }
 
   async updatePresetImmutable(
@@ -1661,68 +1901,124 @@ export class FetchApiClient implements ApiClientPort {
     presetId: UUID,
     updates: Partial<Omit<RagPresetDTO, 'id' | 'version' | 'created_at'>>
   ): Promise<RagPresetDTO> {
-    const res = await fetch(`${this.baseUrl}/presets/${presetId}/version`, {
-      method: 'POST',
-      headers: this.getHeaders(),
-      body: JSON.stringify(updates),
-    });
-    if (!res.ok) throw new Error('Échec de révision immuable du preset');
-    return res.json();
+    const preset = await this.requestJson<OpenApiRagPresetRead>(
+      `/tenants/${tenantId}/presets/${presetId}/version`,
+      {
+        method: 'POST',
+        body: JSON.stringify(mapPresetUpdateToOpenApi(updates)),
+      },
+      'Échec de révision immuable du preset'
+    );
+    return mapOpenApiPresetToDTO(preset);
   }
 
   async createPreset(
     tenantId: UUID,
     preset: Omit<RagPresetDTO, 'id' | 'version' | 'created_at' | 'updated_at' | 'tenant_id'>
   ): Promise<RagPresetDTO> {
-    const res = await fetch(`${this.baseUrl}/presets`, {
-      method: 'POST',
-      headers: this.getHeaders(),
-      body: JSON.stringify({ tenant_id: tenantId, ...preset }),
-    });
-    if (!res.ok) throw new Error('Échec de la création du preset');
-    return res.json();
+    const created = await this.requestJson<OpenApiRagPresetRead>(
+      `/tenants/${tenantId}/presets`,
+      {
+        method: 'POST',
+        body: JSON.stringify(mapPresetInputToCreate(tenantId, preset)),
+      },
+      'Échec de la création du preset'
+    );
+    return mapOpenApiPresetToDTO(created);
   }
 
-  async deletePreset(presetId: UUID): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/presets/${presetId}`, {
+  async deletePreset(tenantId: UUID, presetId: UUID): Promise<void> {
+    const res = await fetch(`${this.baseUrl}/tenants/${tenantId}/presets/${presetId}`, {
       method: 'DELETE',
-      headers: this.getHeaders(),
+      credentials: 'include',
+      headers: this.getHeaders(true),
     });
-    if (!res.ok) throw new Error('Échec de la suppression du preset');
+    if (!res.ok) {
+      throw new Error(await this.parseErrorMessage(res, 'Échec de la suppression du preset'));
+    }
   }
 
-  async getTenantChunks(tenantId: UUID): Promise<MessageSourceDTO[]> {
-    const res = await fetch(`${this.baseUrl}/chunks?tenant_id=${tenantId}`, { headers: this.getHeaders() });
-    if (!res.ok) throw new Error('Impossible de récupérer les chunks du domaine');
-    return res.json();
+  async resetFactoryPresets(tenantId: UUID): Promise<RagPresetDTO[]> {
+    const list = await this.requestJson<OpenApiRagPresetRead[]>(
+      `/tenants/${tenantId}/presets/reset-factory`,
+      { method: 'POST' },
+      'Échec de réinitialisation usine des presets'
+    );
+    return list.map(mapOpenApiPresetToDTO);
+  }
+
+  async getTenantChunks(_tenantId: UUID): Promise<MessageSourceDTO[]> {
+    return [];
   }
 
   async streamChat(
     query: string,
     tenantId: UUID,
-    onEvent: (event: { type: string; payload: any }) => void
+    onEvent: (event: StreamChatEventPayload) => void,
+    options?: UUID | StreamChatOptions
   ): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/chat/stream`, {
+    const opts: StreamChatOptions =
+      typeof options === 'string' ? { domainId: options } : options || {};
+    const path = opts.conversationId
+      ? `/chat/conversations/${opts.conversationId}/stream`
+      : '/chat/stream';
+
+    const headers: Record<string, string> = {
+      ...this.getHeaders(true),
+      Accept: 'text/event-stream',
+    };
+    if (opts.lastEventId) {
+      headers['Last-Event-ID'] = opts.lastEventId;
+    }
+
+    const body: ChatStreamRequest = {
+      query,
+      tenant_id: tenantId,
+      conversation_id: opts.conversationId ?? null,
+      preset_id: opts.presetId ?? null,
+    };
+
+    const res = await fetch(`${this.baseUrl}${path}`, {
       method: 'POST',
-      headers: this.getHeaders(),
-      body: JSON.stringify({ query, tenant_id: tenantId }),
+      credentials: 'include',
+      headers,
+      body: JSON.stringify(body),
+      signal: opts.signal,
     });
-    if (!res.ok || !res.body) throw new Error('Échec de la connexion SSE');
-    // Décodeur SSE natif
+    if (!res.ok || !res.body) {
+      throw new Error(await this.parseErrorMessage(res, 'Échec de la connexion SSE'));
+    }
+
+    await readSseResponseStream(res.body, (evt) => onEvent(evt), opts.signal);
   }
 
   async getClusterTelemetry(): Promise<ClusterTelemetryDTO> {
-    const res = await fetch(`${this.baseUrl}/telemetry/cluster`, { headers: this.getHeaders() });
-    if (!res.ok) throw new Error('Impossible de récupérer la télémétrie du cluster');
-    return res.json();
+    throw new Error('Endpoint /telemetry/cluster non encore exposé dans /openapi.json (Jalon 5).');
   }
 
-  async exportTenantSovereign(tenantId: UUID): Promise<DomainExportDTO> {
-    const res = await fetch(`${this.baseUrl}/tenants/${tenantId}/export`, { headers: this.getHeaders() });
-    if (!res.ok) throw new Error('Échec de l\'export souverain du domaine');
-    return res.json();
+  async exportTenantSovereign(_tenantId: UUID): Promise<DomainExportDTO> {
+    throw new Error('Endpoint /tenants/{id}/export non encore exposé dans /openapi.json.');
   }
 }
 
+export type ApiMode = 'memory' | 'real';
+
+export function getApiMode(): ApiMode {
+  const metaEnv = (typeof import.meta !== 'undefined' && (import.meta as any).env) || {};
+  const nodeEnv = typeof process !== 'undefined' ? process.env : {};
+  const raw = (metaEnv.VITE_API_MODE ?? nodeEnv.VITE_API_MODE ?? 'memory').toString().toLowerCase();
+  return raw === 'real' ? 'real' : 'memory';
+}
+
+export function getApiBaseUrl(): string {
+  const metaEnv = (typeof import.meta !== 'undefined' && (import.meta as any).env) || {};
+  const nodeEnv = typeof process !== 'undefined' ? process.env : {};
+  return (metaEnv.VITE_API_BASE_URL ?? nodeEnv.VITE_API_BASE_URL ?? '/api/v1').toString();
+}
+
+export function createApiClient(): ApiClientPort {
+  return getApiMode() === 'real' ? new FetchApiClient(getApiBaseUrl()) : new MemoryApiClient();
+}
+
 // Export singleton pour injection via Context
-export const defaultApiClient = new MemoryApiClient();
+export const defaultApiClient: ApiClientPort = createApiClient();

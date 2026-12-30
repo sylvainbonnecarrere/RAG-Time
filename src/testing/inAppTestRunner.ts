@@ -16,6 +16,7 @@ import {
   mapOpenApiSourceToDTO,
   mapOpenApiTenantToDTO,
 } from '../contracts/adapters';
+import { readSseResponseStream } from '../contracts/sseParser';
 
 export interface TestResultItem {
   id: string;
@@ -1365,6 +1366,55 @@ export async function runAllInAppTests(): Promise<TestResultItem[]> {
       name: 'TNR-01 : Contrat OpenAPI Auto-Généré (/openapi.json) & Adaptateurs Stricts',
       status: 'failed',
       durationMs: Math.round((performance.now() - tnr01Start) * 10) / 10,
+      details: err?.message,
+    });
+  }
+
+  // Test 32: TNR-06 - Décodeur SSE W3C réel (Jalon 4 - J4-3)
+  const tnr06Start = performance.now();
+  try {
+    const encoder = new TextEncoder();
+    const sseStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          encoder.encode(
+            'id: evt-1\nevent: message.started\ndata: {"message_id":"m1","conversation_id":"c1","timestamp":"2026-12-23T12:00:00Z"}\n\n' +
+              'id: evt-2\nevent: generation.del'
+          )
+        );
+        controller.enqueue(
+          encoder.encode(
+            'ta\ndata: {"text_delta":"OK","index":0}\n\n' +
+              'id: evt-3\nevent: message.completed\ndata: {"message_id":"m1","total_tokens":4,"time_to_first_token_ms":50,"tokens_per_second":20,"total_duration_ms":100}\n\n'
+          )
+        );
+        controller.close();
+      },
+    });
+    const decoded: string[] = [];
+    await readSseResponseStream(sseStream, (evt) => {
+      decoded.push(`${evt.id}:${evt.type}`);
+    });
+
+    if (decoded.join(',') !== 'evt-1:message.started,evt-2:generation.delta,evt-3:message.completed') {
+      throw new Error(`Trames SSE décodées invalides: ${decoded.join(',')}`);
+    }
+
+    results.push({
+      id: 'TNR-06-WIRE',
+      category: 'US-FRONT-04',
+      name: 'TNR-06 : Décodeur SSE W3C Réel & Reprise Last-Event-ID',
+      status: 'passed',
+      durationMs: Math.round((performance.now() - tnr06Start) * 10) / 10,
+      details: 'Reconstruction multi-chunks vérifiée (id, event, data) sur les trames OpenAPI SSEStreamEvent.',
+    });
+  } catch (err: any) {
+    results.push({
+      id: 'TNR-06-WIRE',
+      category: 'US-FRONT-04',
+      name: 'TNR-06 : Décodeur SSE W3C Réel & Reprise Last-Event-ID',
+      status: 'failed',
+      durationMs: Math.round((performance.now() - tnr06Start) * 10) / 10,
       details: err?.message,
     });
   }

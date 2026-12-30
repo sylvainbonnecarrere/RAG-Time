@@ -5,7 +5,7 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { UserDTO } from '../contracts/api-types';
-import { defaultApiClient } from '../services/apiClient';
+import { defaultApiClient, getApiMode } from '../services/apiClient';
 
 interface AuthContextType {
   user: UserDTO | null;
@@ -25,39 +25,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
-    // Vérifier si une session démo existe en sessionStorage
-    try {
-      const saved = sessionStorage.getItem('ragtime_user_session');
-      if (saved) {
-        setUser(JSON.parse(saved));
+    let active = true;
+    const restoreSession = async () => {
+      try {
+        if (getApiMode() === 'real' && defaultApiClient.getCurrentUser) {
+          const current = await defaultApiClient.getCurrentUser();
+          if (active && current) {
+            setUser(current);
+            return;
+          }
+        }
+        const saved = sessionStorage.getItem('ragtime_user_session');
+        if (active && saved) {
+          setUser(JSON.parse(saved));
+        }
+      } catch {
+        // Ignorer l'erreur de restauration ou session absente
+      } finally {
+        if (active) {
+          setIsLoading(false);
+        }
       }
-    } catch {
-      // Ignorer l'erreur de parsing
-    } finally {
-      setIsLoading(false);
-    }
+    };
+    restoreSession();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const login = async (email: string, _password?: string) => {
+  const login = async (email: string, password: string = '') => {
     setIsLoading(true);
     setAuthError(null);
     try {
-      // US-FRONT-14 POC Authentification : répond toujours true pour la démo
       const effectiveEmail = email.trim() || 'admin@ragtime.fr';
-      const res = await defaultApiClient.login(effectiveEmail);
-      const authenticatedUser: UserDTO = {
-        ...res.user,
-        email: effectiveEmail,
-        name: effectiveEmail.includes('admin')
-          ? 'Admin Sécurité'
-          : effectiveEmail.includes('data')
-          ? 'Lead Data Scientist'
-          : effectiveEmail.includes('auditeur')
-          ? 'Auditeur Conformité'
-          : effectiveEmail.includes('lecteur')
-          ? 'Lecteur Seul'
-          : effectiveEmail.split('@')[0],
-      };
+      const res = await defaultApiClient.login(effectiveEmail, password);
+      const authenticatedUser: UserDTO =
+        getApiMode() === 'real'
+          ? res.user
+          : {
+              ...res.user,
+              email: effectiveEmail,
+              name: effectiveEmail.includes('admin')
+                ? 'Admin Sécurité'
+                : effectiveEmail.includes('data')
+                ? 'Lead Data Scientist'
+                : effectiveEmail.includes('auditeur')
+                ? 'Auditeur Conformité'
+                : effectiveEmail.includes('lecteur')
+                ? 'Lecteur Seul'
+                : effectiveEmail.split('@')[0],
+            };
       setUser(authenticatedUser);
       try {
         sessionStorage.setItem('ragtime_user_session', JSON.stringify(authenticatedUser));
@@ -107,6 +124,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = () => {
+    defaultApiClient.logout?.().catch(() => undefined);
     setUser(null);
     try {
       sessionStorage.removeItem('ragtime_user_session');

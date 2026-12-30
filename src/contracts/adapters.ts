@@ -6,21 +6,28 @@
 
 import {
   ChunkingStrategy,
+  CurrentUserResponse,
   DocumentDTO,
   DocumentType,
   DocumentVersionDTO,
   DomainCategory,
+  IngestionJobDTO,
   JobStatus,
   MessageSourceDTO,
   OpenApiDocumentRead,
+  OpenApiIngestionJobRead,
   OpenApiMessageSourceDTO,
   OpenApiRagPresetCreate,
   OpenApiRagPresetRead,
+  OpenApiRagPresetUpdate,
   OpenApiTenantCreate,
   OpenApiTenantRead,
+  OpenApiTenantUpdate,
+  OpenApiUserSessionResponse,
   RagPresetDTO,
   TenantDTO,
   TenantRole,
+  UserDTO,
   UUID,
 } from './api-types';
 
@@ -252,5 +259,106 @@ export function mapOpenApiSourceToDTO(source: OpenApiMessageSourceDTO): MessageS
       chunk_index: source.metadata.chunk_index,
       tokens_count: source.metadata.tokens_count,
     },
+  };
+}
+
+function normalizeTenantRole(raw?: string | null): TenantRole {
+  switch (raw) {
+    case 'owner':
+    case 'admin':
+    case 'member':
+    case 'viewer':
+      return raw;
+    case 'auditor':
+      return 'member';
+    default:
+      return 'member';
+  }
+}
+
+/**
+ * Convertit une mise à jour partielle de TenantDTO vers TenantUpdate OpenAPI.
+ */
+export function mapTenantUpdateToOpenApi(updates: Partial<TenantDTO>): OpenApiTenantUpdate {
+  const payload: OpenApiTenantUpdate = {};
+  if (updates.name !== undefined) payload.name = updates.name;
+  if (updates.description !== undefined) payload.description = updates.description;
+  if (updates.system_instructions !== undefined) payload.system_prompt = updates.system_instructions;
+  if (updates.is_active !== undefined) payload.is_active = updates.is_active;
+  return payload;
+}
+
+/**
+ * Convertit une mise à jour partielle de RagPresetDTO vers RagPresetUpdate / VersionCreate OpenAPI.
+ */
+export function mapPresetUpdateToOpenApi(updates: Partial<RagPresetDTO>): OpenApiRagPresetUpdate {
+  const payload: OpenApiRagPresetUpdate = {};
+  if (updates.name !== undefined) payload.name = updates.name;
+  if (updates.chunk_size !== undefined) payload.chunk_size = updates.chunk_size;
+  if (updates.chunk_overlap !== undefined) payload.chunk_overlap = updates.chunk_overlap;
+  if (updates.similarity_threshold !== undefined) payload.similarity_threshold = updates.similarity_threshold;
+  if (updates.retrieval_top_k !== undefined) payload.retrieval_top_k = updates.retrieval_top_k;
+  if (updates.reranking_enabled !== undefined) payload.rerank_enabled = updates.reranking_enabled;
+  if (updates.prefix_section_title !== undefined) payload.prefix_section_title = updates.prefix_section_title;
+  if (updates.embedding_model !== undefined) {
+    payload.embedding_model = updates.embedding_model;
+    payload.embedding_dim = inferEmbeddingDim(updates.embedding_model);
+  }
+  if (updates.chunking_strategy !== undefined) {
+    payload.chunking_strategy = UI_TO_BACKEND_STRATEGY[updates.chunking_strategy] ?? updates.chunking_strategy;
+  }
+  return payload;
+}
+
+/**
+ * Convertit un IngestionJobRead OpenAPI vers le modèle UI IngestionJobDTO.
+ */
+export function mapOpenApiIngestionJobToDTO(job: OpenApiIngestionJobRead): IngestionJobDTO {
+  return {
+    job_id: job.job_id,
+    tenant_id: job.tenant_id,
+    document_id: job.document_id,
+    document_name: job.document_name,
+    version: job.version,
+    status: normalizeJobStatus(job.status),
+    progress_pct: job.progress_pct,
+    step_description: job.step_description,
+    sha256: job.sha256,
+    created_at: job.created_at,
+  };
+}
+
+/**
+ * Convertit une réponse UserSessionResponse (/auth/login) vers UserDTO sans JWT JS.
+ */
+export function mapUserSessionToDTO(
+  session: OpenApiUserSessionResponse,
+  fallbackTenantId: UUID = '',
+): UserDTO {
+  return {
+    id: session.username,
+    email: session.username,
+    name: session.username.split('@')[0] || session.username,
+    tenant_id: session.tenant_id ?? fallbackTenantId,
+    roles: [normalizeTenantRole(session.role)],
+  };
+}
+
+/**
+ * Convertit CurrentUserResponse (/auth/me) vers UserDTO ou null si non authentifié.
+ */
+export function mapCurrentUserToDTO(
+  current: CurrentUserResponse,
+  fallbackTenantId: UUID = '',
+): UserDTO | null {
+  if (!current.authenticated || !current.username) {
+    return null;
+  }
+  return {
+    id: current.user_id ?? current.username,
+    email: current.username,
+    name: current.username.split('@')[0] || current.username,
+    tenant_id: current.tenant_id ?? fallbackTenantId,
+    roles: [normalizeTenantRole(current.role)],
   };
 }

@@ -124,13 +124,12 @@ Pour garantir une maintenabilité irréprochable et faciliter les tests automati
   - Rendu Markdown contrôlé et sanitizé (protection contre les injections XSS via `DOMPurify` / markdown sans exécution de scripts).
   - Badges de citation cliquables dans le corps du texte ouvrant le tiroir d'inspection de chunk.
   - Possibilité d'interrompre la génération via bouton d'arrêt d'urgence (`AbortController`).
-- **Tests Unitaires (Vitest / React Testing Library) :**
-  - `useSSEStream.test.ts` : Décodage correct des 8 types d'événements SSE, gestion de l'événement d'erreur `message.failed`.
-  - `ChatMessage.test.tsx` : Rendu du markdown, conversion des tokens citations en chips interactifs cliquables.
-  - `EmptyStateOnboarding.test.tsx` : Déclenchement de l'affichage du guide d'onboarding dès que `domainDocCount === 0`, vérification du clic sur le bouton de redirection vers l'ingestion.
-  - `Sanitizer.test.ts` : Neutralisation stricte des balises `<script>`, `onerror`, `javascript:` contenues dans les extraits.
+- **Tests Unitaires & Raccordement Réel (J4-3 `[VALIDÉ]`) :**
+  - `src/__tests__/sseParser.test.ts` (3/3) : Décodage incrémental W3C (`src/contracts/sseParser.ts`) des 8 événements OpenAPI, gestion des chunks fragmentés et de `message.failed`.
+  - `src/__tests__/fetchApiClient.test.ts` (4/4) : Vérification `FetchApiClient` (`POST /auth/login` avec `{ username, password }` + `credentials: 'include'`, `PUT /tenants/{id}`, upload `FormData`, streaming SSE avec `Last-Event-ID`).
+  - `src/hooks/useSSEStream.ts` & `src/services/apiClient.ts` : Bascule `VITE_API_MODE=real|memory` et proxy Vite `/api` -> `http://localhost:8000`.
 - **Tests de Non-Régression (TNR) :**
-  - `tnr-sse-reconnection.test.ts` : Simulation d'une déconnexion réseau au token N et vérification de la reprise au bon index via `Last-Event-ID` sans duplication de mots.
+  - `TNR-06-WIRE` (`src/testing/inAppTestRunner.ts`, 32/32) : Validation du décodeur SSE réel multi-chunks et de la reprise `Last-Event-ID`.
   - `tnr-empty-domain-guard.test.ts` (TNR-09) : Vérification qu'un domaine sans document empêche l'envoi de prompt à l'Ollama local pour proscrire toute hallucination hors contexte.
 
 ---

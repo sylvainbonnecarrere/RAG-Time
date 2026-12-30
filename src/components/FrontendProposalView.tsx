@@ -166,7 +166,7 @@ export const FrontendProposalView: React.FC<FrontendProposalViewProps> = ({ onNa
             <h3 className="text-lg font-bold text-zinc-100 flex items-center justify-between">
               <span>User Stories V1 & Phases Avancées (Architecture & Tests)</span>
               <span className="text-xs font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800/50 px-2.5 py-1 rounded">
-                31 Tests & TNR Validés (100% au Vert)
+                32 Tests & TNR Validés (100% au Vert)
               </span>
             </h3>
 
@@ -276,27 +276,30 @@ export const FrontendProposalView: React.FC<FrontendProposalViewProps> = ({ onNa
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-xs text-indigo-400 font-bold">US-FRONT-04</span>
                     <h4 className="font-semibold text-zinc-100 text-sm">Console de Chat RAG & Streaming SSE Réactif</h4>
+                    <span className="text-[10px] font-mono text-emerald-300 bg-emerald-950/70 border border-emerald-800/60 px-1.5 py-0.5 rounded">
+                      VALIDÉ (J4-3)
+                    </span>
                   </div>
                   <span className="text-[11px] font-mono text-zinc-400 bg-zinc-900 px-2 py-0.5 rounded">
-                    Pattern : Finite State Machine (8 événements) & Safe Parser
+                    Pattern : FSM + Port/Adapter (`FetchApiClient` &amp; `sseParser.ts`)
                   </span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                   <div className="bg-zinc-950 p-3 rounded-lg border border-zinc-900 space-y-1">
                     <span className="text-zinc-300 font-medium text-[11px] uppercase tracking-wider block">
-                      🧪 Tests Unitaires Spécifiés :
+                      🧪 Tests Unitaires & Transport Réel :
                     </span>
                     <p className="text-zinc-400 font-mono text-[11px]">
-                      • <code>useSSEStream.test.ts</code> : Dispatch typé des 8 événements sans saut d'état<br/>
-                      • <code>Sanitization.test.ts</code> : Neutralisation récursive des balises script et injections XSS
+                      • <code>sseParser.test.ts</code> &amp; <code>sseParser.ts</code> : Décodage W3C des 8 événements OpenAPI<br/>
+                      • <code>fetchApiClient.test.ts</code> : Routes REST, <code>X-Tenant-ID</code>, <code>FormData</code> &amp; HTTP-Only cookies
                     </p>
                   </div>
                   <div className="bg-zinc-950 p-3 rounded-lg border border-zinc-900 space-y-1">
                     <span className="text-amber-400 font-medium text-[11px] uppercase tracking-wider block">
-                      🛡️ Test de Non-Régression (TNR-04 & TNR-05) :
+                      🛡️ Test de Non-Régression (TNR-06-WIRE / TNR-13) :
                     </span>
                     <p className="text-zinc-400 text-[11px]">
-                      Reconnexion sans déduplication via Last-Event-ID et correspondance stricte 1:1 entre badge cliquable et UUID de chunk certifié.
+                      Raccordement complet <code>useSSEStream</code> + <code>FetchApiClient.streamChat</code> avec <code>Last-Event-ID</code>, <code>AbortController</code> et bascule <code>VITE_API_MODE=real|memory</code> (<code>32/32</code> in-app).
                     </p>
                   </div>
                 </div>

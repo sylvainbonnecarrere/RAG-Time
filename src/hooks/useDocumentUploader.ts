@@ -6,7 +6,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { DocumentDTO, IngestionJobDTO, TenantDTO, UUID } from '../contracts/api-types';
-import { defaultApiClient } from '../services/apiClient';
+import { defaultApiClient, getApiMode } from '../services/apiClient';
 
 const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024; // 20 Mo
 
@@ -140,7 +140,7 @@ export function useDocumentUploader(activeTenantId: UUID | null, tenantSwitchCou
         // 1. Calcul du SHA256
         const sha256 = await computeSHA256(file);
 
-        // 2. Appel du port API
+        // 2. Appel du port API (incluant rawFile pour l'envoi multipart/form-data en mode réel)
         const { document, job } = await defaultApiClient.uploadDocument(destinationTenantId, {
           name: file.name,
           size: file.size,
@@ -148,6 +148,7 @@ export function useDocumentUploader(activeTenantId: UUID | null, tenantSwitchCou
           sha256,
           domain_id: destinationTenantId,
           domain_name: customDomainName,
+          rawFile: file,
         });
 
         // 3. Mise à jour de la liste locale
@@ -161,10 +162,18 @@ export function useDocumentUploader(activeTenantId: UUID | null, tenantSwitchCou
         const updatedGrouped = await defaultApiClient.getAllDocumentsGroupedByDomain();
         setGroupedDocuments(updatedGrouped);
 
-        // 4. Ajouter le job actif et simuler les étapes de l'ARQ worker
+        // 4. Ajouter le job actif
         setActiveJobs((prev) => [job, ...prev]);
 
-        // Simulation progressive du pipeline ARQ
+        if (getApiMode() === 'real') {
+          await fetchDocuments();
+          setTimeout(() => {
+            setActiveJobs((prev) => prev.filter((j) => j.job_id !== job.job_id));
+          }, 4000);
+          return;
+        }
+
+        // Mode mémoire : simulation progressive du pipeline ARQ
         const jobSteps = [
           { pct: 35, desc: 'Extraction de texte & normalisation Unicode (Clean Architecture)' },
           { pct: 65, desc: 'Chunking récursif & préservation des tables/titres' },
