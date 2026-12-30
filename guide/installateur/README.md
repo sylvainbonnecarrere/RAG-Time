@@ -10,9 +10,11 @@
 | Document | Rôle |
 |---|---|
 | [Plan multi-OS et one-click](plans/PLAN_INSTALLATEUR_MULTI_OS.md) | Architecture cible, phases, diagnostics ressources, tests et gouvernance |
-| [Backlog de cadrage](plans/BACKLOG_INSTALLATEUR.md) | Épics, dépendances et critères de readiness, sans user stories détaillées |
-| [Sélection des agents](agents/SELECTION_AGENTS_INSTALLATEUR.md) | Agents existants à mobiliser, leurs responsabilités et leur séquencement |
-| [Handover de cadrage](handovers/HANDOVER_INSTALLATEUR_CADRAGE.md) | Relais vers le Tech Lead puis vers l’implémentation DevOps/QA |
+| [Backlog de cadrage](plans/BACKLOG_INSTALLATEUR.md) | Épics, dépendances, agents et critères de readiness |
+| [User stories détaillées](plans/USER_STORIES_INSTALLATEUR.md) | Criticité, impacts, fichiers/comportements à surveiller et tests par US |
+| [Sélection des agents](agents/SELECTION_AGENTS_INSTALLATEUR.md) | Agents à mobiliser, dont `AGENT_INSTALLATEUR`, et leur séquencement |
+| [Agent Installateur](agents/AGENT_INSTALLATEUR.md) | Fiche de rôle de l’agent dédié à l’installateur |
+| [Handover de cadrage](handovers/HANDOVER_INSTALLATEUR_CADRAGE.md) | Relais vers le Tech Lead puis vers l’implémentation |
 
 ## Documents de référence
 
@@ -24,4 +26,4 @@
 
 ## Règle de lecture
 
-Ce dossier ne crée pas encore de user stories détaillées. Le backlog est volontairement exprimé en **épics de cadrage**. Les user stories, critères Gherkin et identifiants TNR définitifs seront rédigés après validation du plan et arbitrage des points ouverts.
+Le backlog reste au niveau des épics. Les user stories détaillées sont présentées dans [USER_STORIES_INSTALLATEUR.md](plans/USER_STORIES_INSTALLATEUR.md). Les critères Gherkin et les identifiants TNR définitifs seront validés après arbitrage du plan.

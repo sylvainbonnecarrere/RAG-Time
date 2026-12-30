@@ -1,7 +1,7 @@
 # Plan d’Installation Multi-OS & One-Click — RAGTIME
 
 > **Statut :** cadrage proposé — validation `AGENT_TECH_LEAD` requise
-> **Pilote proposé :** `AGENT_DEVOPS_QA`
+> **Pilote proposé :** `AGENT_INSTALLATEUR`, en collaboration avec `AGENT_DEVOPS_QA`
 > **Governance :** `AGENT_TECH_LEAD`
 > **Documents Faisant Autorité :**
 > - `architecture/01-architecture.md`
@@ -147,7 +147,7 @@ Chaque profil devra publier ses hypothèses de calcul et ses marges de sécurit�
 ## 9. Gouvernance
 
 - `AGENT_TECH_LEAD` valide le plan et arbitre les points ouverts ;
-- `AGENT_DEVOPS_QA` pilote l’implémentation et les tests ;
+- `AGENT_INSTALLATEUR` pilote l’installateur avec `AGENT_DEVOPS_QA` pour l’implémentation et les tests ;
 - `AGENT_SECURITE` valide secrets, exposition réseau et compatibilité air-gap ;
 - `AGENT_IA_RAG` est consulté pour Ollama, les modèles, le contexte et la VRAM ;
 - `AGENT_BACKEND` est consulté pour les migrations et la readiness ;
