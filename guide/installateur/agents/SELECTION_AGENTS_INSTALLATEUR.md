@@ -1,69 +1,52 @@
 # Sélection des Agents — Installateur RAGTIME
 
-> **Principe :** un agent dédié pilote l’installateur, les autres agents existants sont réutilisés
-> **Pilote :** `AGENT_INSTALLATEUR`, en collaboration avec `AGENT_DEVOPS_QA`
+> **Principe :** responsabilité unique par livrable et séparation entre fiche Markdown et agent Studio exécutable
+> **Diagnostic/CLI :** `AGENT_INSTALLATEUR`
+> **Compose/CI/TNR :** `AGENT_DEVOPS_QA`
+> **Réseau/secrets/air-gap :** `AGENT_SECURITE`
 > **Governance :** `AGENT_TECH_LEAD`
 
 ---
 
 ## 1. Agents Sélectionnés
 
-| Agent | Rôle dans le chantier | Périmètre |
+| Agent | Livrable unique | Périmètre |
 |---|---|---|
-| `AGENT_INSTALLATEUR` | Pilotage de l’installateur | Diagnostic, CLI, Compose, ressources, scripts et tests d’installation |
-| `AGENT_TECH_LEAD` | Governance et arbitrage | Valide le plan, les épics, la matrice OS et les points ouverts |
-| `AGENT_DEVOPS_QA` | Implémentation DevOps et qualité | CI, Docker, TNR, handovers et collaboration avec l’installateur |
-| `AGENT_SECURITE` | Revue de sécurité | Secrets, exposition réseau, non-root et compatibilité air-gap |
-| `AGENT_IA_RAG` | Consultation spécialisée | Ollama, modèles, contexte, embeddings et estimation VRAM |
-| `AGENT_BACKEND` | Consultation conditionnelle | Migrations Alembic et readiness backend si l’installateur les appelle |
-| `AGENT_FRONTEND` | Consultation conditionnelle | Scripts npm, build Vite et génération des types si impactés |
+| `AGENT_INSTALLATEUR` | Diagnostic et CLI | Sonde, rapport JSON, commandes check/install et tests du CLI |
+| `AGENT_DEVOPS_QA` | Compose, CI et TNR | Docker Compose, workflows, healthchecks et non-régression |
+| `AGENT_SECURITE` | Réseau, secrets et air-gap | Loopback, secrets, exposition réseau, manifestes et bundle hors ligne |
+| `AGENT_TECH_LEAD` | Plan et arbitrages | Plan, backlog, RACI, matrice OS et handovers |
+| `AGENT_IA_RAG` | Consultation | Ollama, modèles, contexte, embeddings et VRAM |
+| `AGENT_BACKEND` | Consultation conditionnelle | Migrations et readiness si impactés |
+| `AGENT_FRONTEND` | Consultation conditionnelle | Scripts npm et build si impactés |
 
-Les fiches de référence sont :
+## 2. RACI par Livrable
 
-- `guide/installateur/agents/AGENT_INSTALLATEUR.md`
-- `guide/agents/AGENT_TECH_LEAD.md`
-- `guide/agents/AGENT_DEVOPS_QA.md`
-- `guide/agents/AGENT_SECURITE.md`
-- `guide/agents/AGENT_IA_RAG.md`
-- `guide/agents/AGENT_BACKEND.md`
-- `guide/agents/AGENT_FRONTEND.md`
-
-## 2. Matrice RACI Simplifiée
-
-| Épice | Responsable | Consulté | Validateur |
-|---|---|---|---|
-| INST-00 | Tech Lead | Installateur, DevOps/QA, Sécurité, IA/RAG | Sylvain / Tech Lead |
-| INST-01 | Installateur | DevOps/QA, IA/RAG | Tech Lead |
-| INST-02 | Installateur / DevOps-QA | Sécurité | Tech Lead |
-| INST-03 | Installateur / DevOps-QA | Backend, Frontend si nécessaire | Tech Lead |
-| INST-04 | Installateur | DevOps/QA, IA/RAG | Tech Lead |
-| INST-05 | DevOps-QA | Installateur, Backend, Frontend | Tech Lead |
-| INST-06 | Installateur / DevOps-QA | Tous les agents concernés | Tech Lead |
-| INST-07 | Installateur / DevOps-QA | Sécurité, IA/RAG | Sylvain / Tech Lead |
+| Livrable | Responsable unique | Consulté |
+|---|---|---|
+| Diagnostic et CLI | `AGENT_INSTALLATEUR` | DevOps/QA, IA/RAG |
+| Compose, CI et TNR | `AGENT_DEVOPS_QA` | Installateur, Backend, Frontend |
+| Réseau, secrets et air-gap | `AGENT_SECURITE` | DevOps/QA, Installateur |
+| Plan, backlog et handovers | `AGENT_TECH_LEAD` | Installateur, DevOps/QA |
 
 ## 3. Séquencement Proposé
 
 ```text
-Tech Lead : cadrage validé
-  → Installateur + DevOps/QA : tests avant implémentation
-  → Installateur + DevOps/QA : implémentation de l’épice
-  → Sécurité : revue si secrets/réseau/air-gap
-  → IA/RAG ou Backend/Frontend : revue si contrat impacté
-  → Installateur + DevOps/QA : tests et preuve d’exécution
+Tech Lead : cadrage et RACI validés
+  → Installateur : tests du diagnostic/CLI avant code
+  → DevOps/QA : tests Compose/CI/TNR avant code
+  → Sécurité : tests réseau/secrets/air-gap avant code
+  → Implémentation par le responsable unique du livrable
+  → Revues croisées si contrats impactés
   → Tech Lead : validation et handover
 ```
 
-Aucun agent ne doit coder avant que le périmètre ait été validé et que les tests aient été définis, conformément à `guide/GUIDE_COLLABORATION_AGENTS.md`.
+## 4. Fiche Markdown et Agent Studio
 
-## 4. Agent Dédié Créé
+La fiche [AGENT_INSTALLATEUR.md](AGENT_INSTALLATEUR.md) est créée comme **définition de rôle**. Elle ne crée pas un agent Studio exécutable.
 
-La fiche [AGENT_INSTALLATEUR.md](AGENT_INSTALLATEUR.md) définit :
+L’enregistrement dans Studio reste une prerequisite séparée, avec approbation, documentation Agents SDK et configuration des outils, connectors et approvals. Aucun enregistrement n’est revendiqué dans cette PR.
 
-- son lien avec `AGENT_DEVOPS_QA` ;
-- les fichiers qu’il peut modifier ;
-- ses interactions avec Sécurité, IA/RAG, Backend et Frontend ;
-- les approvals requis avant toute installation ou modification du système hôte.
+## 5. Livrable Attendu
 
-## 5. Livrable Attendu de cette Sélection
-
-La sélection est validée lorsque le Tech Lead confirme les rôles, le séquencement et la fiche de l’agent dédié.
+La sélection est validée lorsque le Tech Lead confirme les livrables uniques, le séquencement et le statut réel de l’agent Studio.

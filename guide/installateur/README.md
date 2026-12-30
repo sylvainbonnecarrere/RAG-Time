@@ -1,20 +1,21 @@
 # Installateur RAGTIME — Cadrage
 
-> **Statut :** proposition de cadrage, à valider par `AGENT_TECH_LEAD`
+> **Statut :** cadrage révisé après réserves du Tech Lead
 > **Objet :** organiser l’évolution de RAGTIME vers une installation multi-OS, diagnostiquée et one-click
-> **Périmètre initial :** installation locale et environnement de développement
-> **Hors périmètre initial :** VPS, production et refonte air-gap, dont la compatibilité doit seulement être préservée
+> **Périmètre initial :** Windows 11 x64/WSL2 et Linux x86_64, installation locale et développement
+> **Hors périmètre initial :** VPS, production et Ollama conteneurisé avant US architecture séparée
+> **Air-gap :** durcissement fail-closed et bundle complet inclus en P0/P1
 
 ## Documents du cadrage
 
 | Document | Rôle |
 |---|---|
-| [Plan multi-OS et one-click](plans/PLAN_INSTALLATEUR_MULTI_OS.md) | Architecture cible, phases, diagnostics ressources, tests et gouvernance |
-| [Backlog de cadrage](plans/BACKLOG_INSTALLATEUR.md) | Épics, dépendances, agents et critères de readiness |
-| [User stories détaillées](plans/USER_STORIES_INSTALLATEUR.md) | Criticité, impacts, fichiers/comportements à surveiller et tests par US |
-| [Sélection des agents](agents/SELECTION_AGENTS_INSTALLATEUR.md) | Agents à mobiliser, dont `AGENT_INSTALLATEUR`, et leur séquencement |
-| [Agent Installateur](agents/AGENT_INSTALLATEUR.md) | Fiche de rôle de l’agent dédié à l’installateur |
-| [Handover de cadrage](handovers/HANDOVER_INSTALLATEUR_CADRAGE.md) | Relais vers le Tech Lead puis vers l’implémentation |
+| [Plan multi-OS et one-click](plans/PLAN_INSTALLATEUR_MULTI_OS.md) | Décisions Tech Lead, architecture, phases, diagnostics et gouvernance |
+| [Backlog de cadrage](plans/BACKLOG_INSTALLATEUR.md) | Épics, dépendances, priorités et readiness |
+| [User stories détaillées](plans/USER_STORIES_INSTALLATEUR.md) | Criticité, impacts, fichiers/comportements et tests par US |
+| [Sélection des agents](agents/SELECTION_AGENTS_INSTALLATEUR.md) | RACI unique par livrable et statut Studio |
+| [Agent Installateur](agents/AGENT_INSTALLATEUR.md) | Fiche de rôle diagnostic/CLI, sans enregistrement Studio |
+| [Handover de cadrage](handovers/HANDOVER_INSTALLATEUR_CADRAGE.md) | Relais vers les responsables uniques |
 
 ## Documents de référence
 
@@ -26,4 +27,4 @@
 
 ## Règle de lecture
 
-Le backlog reste au niveau des épics. Les user stories détaillées sont présentées dans [USER_STORIES_INSTALLATEUR.md](plans/USER_STORIES_INSTALLATEUR.md). Les critères Gherkin et les identifiants TNR définitifs seront validés après arbitrage du plan.
+Le backlog reste au niveau des épics. Les user stories détaillées sont dans [USER_STORIES_INSTALLATEUR.md](plans/USER_STORIES_INSTALLATEUR.md). La fiche `AGENT_INSTALLATEUR` est une définition de rôle Markdown ; elle ne crée pas un agent Studio exécutable.

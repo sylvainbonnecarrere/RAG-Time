@@ -85,10 +85,9 @@ Conformément aux directives du projet RAGTIME, l'Agent DevOps / QA doit scrupul
   3. Mettre en place les pipelines GitHub Actions assurant le linting, le typage strict (`tsc`, `mypy`), les tests unitaires et le banc d'essai TNR sans dépendance GPU.
   4. Configurer la collecte télémétrique Prometheus et l'alerting sur l'Écran 5 (Télémétrie & Logs).
   5. Écrire le script de packaging Air-Gap offline pour l'export des images et des modèles LLM GGUF.
-  6. Piloter la mission installateur multi-OS avec `guide/installateur/agents/AGENT_INSTALLATEUR.md` et `guide/installateur/plans/PLAN_INSTALLATEUR_MULTI_OS.md`.
+  6. Collaborer avec `AGENT_INSTALLATEUR` pour le diagnostic/CLI ; conserver la responsabilité unique de Compose, CI et TNR.
 
 * **Fichiers Sous sa Responsabilité Directe :**
-  - `guide/installateur/`
   - `docker-compose.yml` & `Dockerfile`
   - `.github/workflows/` (ci.yml, test.yml)
   - `setup.ps1` & `scripts/`

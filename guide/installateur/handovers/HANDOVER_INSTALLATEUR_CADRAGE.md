@@ -1,8 +1,8 @@
 # Handover — Cadrage Installateur vers Implémentation
 
-> **Émetteur :** Vibe Code — cadrage
-> **Destinataire :** `AGENT_TECH_LEAD`, puis `AGENT_INSTALLATEUR` et `AGENT_DEVOPS_QA`
-> **Statut :** en attente de validation
+> **Émetteur :** Vibe Code — cadrage révisé
+> **Destinataire :** `AGENT_TECH_LEAD`, puis les responsables uniques des livrables
+> **Statut :** en attente de validation après réserves Tech Lead
 > **Documents Faisant Autorité :**
 > - [Plan multi-OS](../plans/PLAN_INSTALLATEUR_MULTI_OS.md)
 > - [Backlog de cadrage](../plans/BACKLOG_INSTALLATEUR.md)
@@ -15,33 +15,33 @@
 
 ## 1. État des Lieux Transmis
 
-Le cadrage a identifié les points suivants :
+Le cadrage révisé prend en compte :
 
-- scripts d’installation Windows-spécifiques ;
-- Ollama dépendant de l’hôte ;
-- réservation NVIDIA automatique sur le mauvais service ;
-- prérequis ressources non consolidés ;
-- configuration et ports à universaliser ;
-- tests d’installation non multi-OS.
+- phase initiale Windows 11 x64/WSL2 et Linux x86_64 ;
+- Ollama natif avec repli CPU, conteneurisation dans une US architecture séparée ;
+- RACI unique : Installateur pour diagnostic/CLI, DevOps-QA pour Compose/CI/TNR, Sécurité pour réseau/secrets/air-gap ;
+- air-gap fail-open et bundle incomplet remontés en P0/P1 ;
+- réseau et secrets en P0 ;
+- tests Windows avec mocks, répertoires temporaires et marqueurs.
 
-Le cadrage crée la fiche de rôle `AGENT_INSTALLATEUR` et détaille les US, sans modifier le code applicatif.
+La fiche Markdown ne crée pas un agent Studio exécutable.
 
 ## 2. Décisions Attendues du Tech Lead
 
-1. Valider ou modifier le plan multi-OS.
-2. Arrêter la matrice des OS et architectures supportées.
-3. Choisir la stratégie Ollama initiale.
-4. Valider les épics, les US détaillées et leurs dépendances.
-5. Confirmer la fiche `AGENT_INSTALLATEUR` et son articulation avec `AGENT_DEVOPS_QA`.
+1. Valider le plan révisé et le RACI par livrable.
+2. Confirmer la matrice OS initiale et la phase macOS ultérieure.
+3. Confirmer Ollama natif comme chemin initial.
+4. Valider la priorité P0/P1 de `INST-08` air-gap.
+5. Confirmer que l’enregistrement Studio reste une prerequisite séparée.
 
 ## 3. Séquencement Attendu après Validation
 
-1. `AGENT_TECH_LEAD` arbitre les points ouverts.
-2. `AGENT_INSTALLATEUR` et `AGENT_DEVOPS_QA` rédigent les tests avant implémentation.
-3. `AGENT_INSTALLATEUR` et `AGENT_DEVOPS_QA` implémentent l’épice sélectionnée.
-4. `AGENT_SECURITE` revoit les aspects secrets, réseau et air-gap.
-5. `AGENT_IA_RAG`, `AGENT_BACKEND` ou `AGENT_FRONTEND` sont consultés si leurs contrats sont impactés.
-6. Le handover de retour devra contenir les commandes exécutées, les résultats et les limites restantes.
+1. `AGENT_TECH_LEAD` arbitre les points restants.
+2. `AGENT_INSTALLATEUR` écrit les tests du diagnostic/CLI.
+3. `AGENT_DEVOPS_QA` écrit les tests Compose/CI/TNR.
+4. `AGENT_SECURITE` écrit les tests réseau/secrets/air-gap.
+5. Chaque responsable implémente uniquement son livrable.
+6. Le handover de retour contient commandes, résultats et limites restantes.
 
 ## 4. Commandes de Validation à Prévoir
 
@@ -49,14 +49,20 @@ Ces commandes seront à exécuter après implémentation, pas comme preuve du ca
 
 ```bash
 docker compose config
-python -m pytest tests/scripts -q
+python -m pytest tests/scripts -q -m "not windows"
 npm run lint
 npm run build
 python scripts/run_tnr_suite.py
 ```
 
-Les commandes dépendantes de Docker, d’Ollama ou d’un OS particulier devront être exécutées sur la cible correspondante.
+Sur Windows uniquement, avec le marqueur dédié :
+
+```powershell
+python -m pytest tests/scripts -q -m windows
+```
+
+Les tests doivent utiliser des mocks et répertoires temporaires et ne pas supposer la présence d’un `.env`.
 
 ## 5. Critère de Clôture du Handover
 
-Le handover est complet lorsque le Tech Lead a validé le cadrage et que le pilote installateur a confirmé les US, les tests avant code et le prochain relais.
+Le handover est complet lorsque le Tech Lead a validé le cadrage révisé et que chaque responsable a confirmé son livrable, ses tests et le prochain relais.

@@ -1,171 +1,152 @@
 # Plan d’Installation Multi-OS & One-Click — RAGTIME
 
-> **Statut :** cadrage proposé — validation `AGENT_TECH_LEAD` requise
-> **Pilote proposé :** `AGENT_INSTALLATEUR`, en collaboration avec `AGENT_DEVOPS_QA`
+> **Statut :** cadrage révisé après réserves du Tech Lead — validation requise
+> **Pilote :** `AGENT_INSTALLATEUR` pour le diagnostic et le CLI
 > **Governance :** `AGENT_TECH_LEAD`
-> **Documents Faisant Autorité :**
-> - `architecture/01-architecture.md`
-> - `architecture/03-backlog-agents.md`
-> - `architecture/07-security-model.md`
-> - `guide/GUIDE_COLLABORATION_AGENTS.md`
-> - `guide/plans/PLAN_DEVOPS_QA.md`
+> **Documents Faisant Autorité :** `architecture/01-architecture.md`, `architecture/03-backlog-agents.md`, `architecture/07-security-model.md`, `guide/GUIDE_COLLABORATION_AGENTS.md`, `guide/plans/PLAN_DEVOPS_QA.md`
 > **Conformité :** TDD, idempotence, CI sans GPU, télémétrie réelle, secrets non exposés, invariants RLS/OpenAPI/SSE préservés
 
 ---
 
 ## 1. Objectif
 
-Permettre à un développeur de diagnostics puis d’installer RAGTIME sur Windows, macOS et Linux avec :
+Permettre une installation locale diagnostiquée et one-click avec :
 
 1. une commande de diagnostic en lecture seule ;
 2. une installation idempotente et reproductible ;
-3. des profils CPU et GPU explicites ;
+3. des profils CPU de base et GPU optionnel ;
 4. des contrôles bloquants ou avertissements compréhensibles ;
-5. une validation de la stack complète, pas seulement de ses prérequis ;
-6. une compatibilité préservée avec la CI sans GPU et le packaging air-gap.
+5. une validation de la stack complète ;
+6. un durcissement air-gap fail-closed avant toute promotion.
 
 Le one-click ne doit pas masquer les dépendances matérielles. Il doit les mesurer, les expliquer et permettre un repli explicite.
 
-## 2. Invariants à préserver
+## 2. Décisions du Tech Lead à appliquer
+
+- Phase initiale : **Windows 11 x64/WSL2 et Linux x86_64**.
+- macOS ARM64 sera traité dans une phase suivante après validation d’Ollama et de Compose.
+- Windows 10, macOS Intel et ARM ne sont pas promis comme support initial.
+- **Ollama natif** est le chemin initial, avec adaptateur OS et repli CPU.
+- Ollama conteneurisé fait l’objet d’une US architecture séparée.
+- La fiche Markdown `AGENT_INSTALLATEUR` définit un rôle ; elle ne crée pas un agent Studio exécutable.
+
+## 3. Invariants à préserver
 
 - Aucun développement ne commence sans cadrage validé et tests écrits avant l’implémentation.
 - La CI reste exécutable sans GPU avec le mock Ollama déterministe.
-- Les métriques et la télémétrie restent issues de mesures réelles.
+- Les métriques restent issues de mesures réelles ; aucune télémétrie mockée n’est présentée comme réelle.
 - Les invariants RLS, OpenAPI, SSE, citations et immutabilité des presets ne sont pas modifiés par ce chantier.
 - Les conteneurs restent non-root et les secrets ne sont ni commités, ni loggés, ni copiés dans les images.
-- Les installations air-gap restent possibles ; toute évolution du bundle devra conserver la vérification d’intégrité fail-closed.
-- Les scripts d’installation doivent être idempotents et préserver un `.env` existant sauf action explicite de l’utilisateur.
+- Les scripts d’installation sont idempotents et préservent un `.env` existant sauf action explicite.
+- Le bundle air-gap actuel est fail-open et incomplet ; son durcissement est traité en P0/P1, pas reporté après la documentation.
 
-## 3. État des lieux et impacts
+## 4. État des lieux et impacts
 
 | Domaine | Constat actuel | Impact pour la cible |
 |---|---|---|
-| Scripts | `install/setup.ps1` et `scripts/start_local_stack.ps1` sont Windows-spécifiques | Le chemin d’installation ne peut pas être élargi sans adaptateurs multi-OS |
-| Ollama | Les services backend et worker appellent Ollama sur l’hôte via `host.docker.internal` | L’inférence reste une dépendance externe à Docker Compose |
-| GPU | `docker-compose.override.yml` réserve NVIDIA automatiquement sur `backend` | Les hôtes sans NVIDIA peuvent être bloqués et le GPU n’est pas rattaché au bon service d’inférence |
-| Ressources | Les documents donnent des configurations minimales et serveur différentes | Les seuils doivent être recalculés par profil et par modèles sélectionnés |
-| Configuration | Des valeurs par défaut et des ports internes sont publiés | La configuration locale doit être générée et les expositions réseau réduites par défaut |
-| Reproductibilité | `npm install`, dépendances Python non verrouillées et tags d’images mutables | Les installations ne sont pas suffisamment reproductibles pour un one-click ou air-gap |
-| Tests | Les tests d’installation existent mais dépendent de PowerShell et de l’environnement de la machine | La matrice multi-OS doit être outillée et hermétiquement testée |
+| Scripts | `install/setup.ps1` et `scripts/start_local_stack.ps1` sont Windows-spécifiques | Des adaptateurs OS sont nécessaires, avec tests isolés |
+| Ollama | Backend et worker appellent Ollama sur l’hôte via `host.docker.internal` | En mode natif, aucune réservation GPU Compose n’est pertinente |
+| GPU | `docker-compose.override.yml` réserve NVIDIA automatiquement sur `backend` | La réservation doit être supprimée en natif ; un service dédié est requis en mode conteneurisé |
+| Air-gap | `install_airgap.sh` continue sans `manifest.sha256` et le bundle ne contient pas toutes les images | Correction P0/P1 : fail-closed, images complètes et digests |
+| Réseau | PostgreSQL, Redis, backend et frontend peuvent être publiés sur toutes les interfaces ; les scripts utilisent `--host=0.0.0.0` | Correction P0 : loopback par défaut et profils explicites |
+| Secrets | Des valeurs par défaut existent et la génération peut exposer des valeurs | Correction P0 : génération complète sans défaut ni logs |
+| Ressources | Les documents donnent des configurations différentes | Profils CPU/GPU mesurés avec modèle, contexte, concurrence et marge |
+| Reproductibilité | `npm install`, dépendances Python non verrouillées et tags mutables | `npm ci`, verrouillage Python et digests pour l’air-gap |
+| Tests Windows | `tests/scripts/test_setup_ps1.py` appelle `powershell.exe` et suppose un `.env` | Mocks, répertoires temporaires et marqueurs Windows explicites |
 
-## 4. Cibles à valider
+## 5. Cibles initiales
 
-La matrice exacte des versions sera arbitrée par le Tech Lead. Elle devra au minimum couvrir :
+| Cible | Statut | Adaptateur et runtime |
+|---|---|---|
+| Windows 11 x64/WSL2 | Phase initiale | CLI Python + adaptateur Windows/WSL2, Docker Desktop, Ollama natif avec repli CPU |
+| Linux x86_64 | Phase initiale | CLI Python + adaptateur Linux, Docker Engine, Ollama natif avec repli CPU |
+| macOS ARM64 | Phase suivante | À valider après Ollama et Compose ; aucun support initial promis |
 
-| Cible | Adaptateur attendu | Docker | Ollama |
-|---|---|---|---|
-| Windows 10/11 x64 | PowerShell compatibility + CLI Python | Docker Desktop | Natif ou conteneur selon profil validé |
-| macOS Intel/ARM | CLI Python | Docker Desktop | Natif avec repli CPU documenté |
-| Linux x86_64/ARM64 | CLI Python + shell | Docker Engine | Natif ou conteneur selon profil validé |
+## 6. Architecture cible proposée
 
-Les architectures ARM, le support WSL2 et les versions minimales de Docker, Python, Node et Ollama seront explicitement documentés plutôt que supposés.
+### 6.1 CLI installateur Python
 
-## 5. Architecture cible proposée
+Le CLI couvre le diagnostic et l’installation :
 
-### 5.1 CLI installateur Python multi-OS
+- détection OS, architecture, CPU, RAM, disque, GPU/VRAM, Docker, Node, Python, ports et Ollama ;
+- rapport JSON stable et résumé lisible ;
+- adaptateurs OS isolés ;
+- codes de sortie distincts pour diagnostic, avertissement et erreur bloquante ;
+- aucune modification en mode `--check`.
 
-Un CLI Python unique sera proposé pour :
+### 6.2 Docker Compose et GPU
 
-- détecter l’OS, l’architecture, le CPU, la RAM, le disque, le GPU/VRAM, Docker, Node, Python, les ports et Ollama ;
-- produire un rapport JSON stable et un résumé lisible ;
-- exécuter les actions d’installation via des adaptateurs OS ;
-- retourner des codes de sortie distincts pour diagnostic, avertissement et erreur bloquante ;
-- ne jamais modifier le système en mode `--check`.
+- `AGENT_DEVOPS_QA` est responsable unique de Compose, CI et TNR.
+- En Ollama natif, `docker-compose.override.yml` ne doit plus réserver de GPU.
+- En Ollama conteneurisé, une US architecture séparée créera un service Ollama dédié avec réservation GPU optionnelle.
+- La partie GPU de `US-INST-02` dépend donc de `US-INST-00` et `US-INST-04`.
 
-Les commandes Windows spécifiques seront isolées dans des adaptateurs, jamais dispersées dans la logique métier de l’installateur.
+### 6.3 Réseau et secrets — P0
 
-### 5.2 Docker Compose et profils
-
-La configuration de base devra être le chemin le plus portable. Les variations seront exprimées par des profils ou fichiers explicites :
-
-- profil de base : PostgreSQL, Redis, backend, worker et frontend ;
-- profil développement : hot reload et accès loopback ;
-- profil GPU : réservation NVIDIA uniquement sur le service d’inférence concerné ;
-- profil air-gap : réutilisation des artefacts existants sans téléchargement runtime.
-
-Le fichier `docker-compose.override.yml` ne doit plus activer implicitement le GPU. Les ports PostgreSQL et Redis ne doivent pas être publiés sur l’hôte lorsque tous les services sont dans Compose.
-
-### 5.3 Stratégie Ollama
-
-Deux options seront comparées avant implémentation :
-
-1. **Ollama natif :** moins de refonte, installation et vérification par adaptateur OS, modèles sur l’hôte ;
-2. **Ollama conteneurisé :** orchestration plus uniforme, volumes de modèles et GPU à gérer, macOS et NVIDIA à traiter explicitement.
-
-La recommandation de cadrage est de conserver Ollama natif comme chemin initial, avec un adaptateur dédié, puis d’évaluer le conteneur dans une itération séparée.
-
-### 5.4 Configuration, secrets et réseau
-
-- génération des secrets nécessaires au premier lancement ;
-- absence de valeurs secrètes dans `.env.example`, les logs et les images ;
+- liaison `127.0.0.1` par défaut ;
+- aucune publication hôte PostgreSQL/Redis sans profil explicite ;
+- génération de tous les secrets requis, sans valeurs par défaut ni logs ;
 - conservation du `.env` existant par défaut ;
-- liaison loopback par défaut pour les services locaux ;
-- profil LAN ou VPS uniquement sur décision explicite ;
-- validation des variables requises avant tout démarrage.
+- profil LAN ou VPS uniquement sur décision explicite.
 
-### 5.5 Diagnostic ressources
+### 6.4 Reproductibilité
 
-Le diagnostic distinguera :
+- `npm ci` pour les dépendances JavaScript ;
+- dépendances Python verrouillées avec un fichier de constraints ou lock adapté ;
+- images épinglées par digest pour l’air-gap ;
+- validation des versions Node, Python, Docker et Ollama dans la matrice supportée.
 
-- **Bloquant :** OS non supporté, Docker absent ou injoignable, dépendances impératives absentes, ports impossibles à utiliser, ressources insuffisantes pour démarrer ;
-- **Avertissement :** GPU absent, modèle absent, performances CPU dégradées, ressources juste au-dessus du seuil ;
-- **Information :** versions détectées, profils disponibles et commandes de vérification.
+### 6.5 Ressources
 
-## 6. Découpage en phases
+- profil CPU de base pour la CI et les petites machines ;
+- profil GPU optionnel ;
+- seuils calculés avec modèle, contexte, concurrence et marge ;
+- aucune valeur inventée et aucune télémétrie mockée n’est présentée comme réelle.
+
+## 7. Découpage en phases
 
 | Phase | Objectif | Livrable de sortie |
 |---|---|---|
-| P0 — Cadrage | Valider le plan, la matrice OS, la stratégie Ollama et les profils ressources | Plan validé et décisions arbitrées |
-| P1 — Diagnostic | Implémenter la sonde multi-OS en lecture seule et ses tests | Rapport JSON + tests unitaires |
-| P2 — Corrections universelles | GPU opt-in, réseau loopback, configuration et scripts multi-OS | Compose et scripts corrigés avec tests |
-| P3 — Installateur | Implémenter les commandes check/install et les adaptateurs OS | CLI idempotent et codes de sortie documentés |
-| P4 — Ressources et Ollama | Consolider les profils CPU/GPU et la stratégie Ollama | Modèle de ressources validé et profils testés |
-| P5 — CI et documentation | Ajouter les tests multi-OS et mettre à jour les guides | Matrice CI et documentation à jour |
-| P6 — Validation one-click | Valider le parcours complet sur chaque OS supporté | Preuves d’installation et handover final |
-
-## 7. Modèle de ressources
-
-Les seuils ne seront pas copiés entre `install/install.md` et `architecture/01-architecture.md` sans mesure.
-
-- **Disque :** images Docker + modèles Ollama + volumes PostgreSQL/Redis + dépendances npm/pip + workspace et sauvegardes ;
-- **RAM :** OS + Docker + PostgreSQL + Redis + backend/worker + frontend + modèles et contexte Ollama ;
-- **VRAM :** poids du modèle + cache de contexte + embeddings + index vectoriel, selon le profil choisi ;
-- **CPU :** distinction entre installation, démarrage et inférence soutenue.
-
-Chaque profil devra publier ses hypothèses de calcul et ses marges de sécurité. Les valeurs non mesurées seront marquées « à mesurer », jamais présentés comme des garanties.
+| P0 — Cadrage | Appliquer les décisions Tech Lead et valider le RACI | Plan validé et responsabilités uniques |
+| P1 — Diagnostic | Sonde multi-OS en lecture seule avec tests isolés | Rapport JSON + tests unitaires |
+| P0 — Réseau, secrets et air-gap | Corriger exposition, secrets, fail-open et bundle incomplet | Corrections P0/P1 avec tests de sécurité |
+| P1 — Installateur | Commandes check/install et adaptateurs OS | CLI idempotent et codes de sortie documentés |
+| P1 — Ressources et Ollama | Profils CPU/GPU et chemin Ollama natif | Modèle de ressources validé |
+| P1 — CI | Tests multi-OS avec marqueurs Windows | Matrice CI et tests portables |
+| P2 — Validation | Documentation, handovers et validation one-click | Preuves d’installation et relais final |
 
 ## 8. Stratégie de tests
 
-1. Tests unitaires du CLI avec répertoires temporaires et commandes simulées.
+1. Tests unitaires avec mocks et répertoires temporaires.
 2. Tests d’idempotence et de préservation du `.env`.
-3. Tests des cas sans Docker, sans Ollama, sans GPU, avec ports occupés et ressources insuffisantes.
-4. Validation `docker compose config` pour chaque profil.
-5. Tests d’intégration sur Windows, macOS et Linux selon les runners disponibles.
-6. Réutilisation des TNR existants : `TNR-SETUP-01`, `TNR-DOCKER-01`, `TNR-DOCKER-02`, `TNR-CI-01` et `TNR-10`.
-7. Nouveaux identifiants TNR à numéroter uniquement après validation du backlog.
+3. Marqueurs Windows explicites ; aucun test ne suppose `powershell.exe` ou un `.env` présent sur tous les OS.
+4. Commandes portables : `python -m pytest tests/scripts -q -m "not windows"` ; commande Windows séparée avec `-m windows`.
+5. Tests sans Docker, sans Ollama, sans GPU, avec ports occupés et ressources insuffisantes.
+6. Validation `docker compose config` pour chaque profil.
+7. Tests air-gap : manifeste absent ou corrompu, images incomplètes, installation hors ligne et digests.
+8. Réutilisation des TNR existants et nouveau numérotage validé par le Tech Lead.
 
-## 9. Gouvernance
+## 9. Gouvernance et RACI par livrable
 
-- `AGENT_TECH_LEAD` valide le plan et arbitre les points ouverts ;
-- `AGENT_INSTALLATEUR` pilote l’installateur avec `AGENT_DEVOPS_QA` pour l’implémentation et les tests ;
-- `AGENT_SECURITE` valide secrets, exposition réseau et compatibilité air-gap ;
-- `AGENT_IA_RAG` est consulté pour Ollama, les modèles, le contexte et la VRAM ;
-- `AGENT_BACKEND` est consulté pour les migrations et la readiness ;
-- `AGENT_FRONTEND` est consulté uniquement si les scripts npm ou le build sont affectés.
+- `AGENT_INSTALLATEUR` : diagnostic et CLI uniquement.
+- `AGENT_DEVOPS_QA` : Compose, CI et TNR uniquement.
+- `AGENT_SECURITE` : réseau, secrets et air-gap.
+- `AGENT_TECH_LEAD` : plan, backlog, arbitrages et handovers.
+- `AGENT_IA_RAG` : consultation Ollama, modèles, contexte et VRAM.
+- `AGENT_BACKEND` et `AGENT_FRONTEND` : consultation si leurs contrats sont impactés.
 
-## 10. Points ouverts à arbitrer
+## 10. Points encore ouverts
 
-- matrice exacte des OS, architectures et versions supportées ;
-- Ollama natif ou conteneurisé comme chemin initial ;
-- conservation ou dépréciation du script PowerShell ;
-- profils CPU/GPU et seuils de ressources ;
-- périmètre des verrouillages de dépendances et des images ;
-- place des VPS et de l’air-gap dans une itération ultérieure.
+- versions exactes de Windows 11, WSL2, Linux, Docker, Python, Node et Ollama ;
+- seuils de ressources à mesurer avec modèle, contexte, concurrence et marge ;
+- US architecture pour Ollama conteneurisé ;
+- enregistrement de l’agent dans Studio, qui reste une prerequisite séparée ;
+- VPS et production, hors périmètre initial.
 
 ## 11. Definition of Done du plan
 
-- les points ouverts sont arbitrés ou explicitement reportés ;
-- le backlog d’épics est validé ;
-- la sélection des agents et le séquencement sont acceptés ;
-- les tests avant implémentation sont planifiés ;
+- les réserves bloquantes du Tech Lead sont traitées dans le cadrage ;
+- le RACI est unique par livrable ;
+- les US detallées incluent criticité, impacts, fichiers/comportements et tests ;
+- l’enregistrement Studio n’est pas présenté comme déjà réalisé ;
 - aucun code applicatif n’est modifié par le seul cadrage.
