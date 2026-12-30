@@ -7,6 +7,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { TenantDTO, RagPresetDTO, UUID } from '../contracts/api-types';
 import { defaultApiClient } from '../services/apiClient';
+import { useAuth } from './AuthContext';
 
 interface TenantContextType {
   activeTenant: TenantDTO | null;
@@ -36,6 +37,7 @@ interface TenantContextType {
 const TenantContext = createContext<TenantContextType | undefined>(undefined);
 
 export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isAuthenticated } = useAuth();
   const [tenants, setTenants] = useState<TenantDTO[]>([]);
   const [activeTenant, setActiveTenant] = useState<TenantDTO | null>(null);
   const [isLoadingTenants, setIsLoadingTenants] = useState<boolean>(true);
@@ -70,6 +72,10 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         defaultApiClient.switchTenant(current.id);
       }
       setActiveTenant(current);
+    } catch (err) {
+      console.error('Impossible de charger les espaces RAG:', err);
+      setTenants([]);
+      setActiveTenant(null);
     } finally {
       setIsLoadingTenants(false);
     }
@@ -77,7 +83,7 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   useEffect(() => {
     refreshTenants();
-  }, [refreshTenants]);
+  }, [refreshTenants, isAuthenticated]);
 
   useEffect(() => {
     refreshPresets();

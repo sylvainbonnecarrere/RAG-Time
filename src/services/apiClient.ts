@@ -2013,7 +2013,11 @@ export function getApiMode(): ApiMode {
 export function getApiBaseUrl(): string {
   const metaEnv = (typeof import.meta !== 'undefined' && (import.meta as any).env) || {};
   const nodeEnv = typeof process !== 'undefined' ? process.env : {};
-  return (metaEnv.VITE_API_BASE_URL ?? nodeEnv.VITE_API_BASE_URL ?? '/api/v1').toString();
+  const raw = (metaEnv.VITE_API_BASE_URL ?? nodeEnv.VITE_API_BASE_URL ?? '/api/v1').toString().trim().replace(/\/$/, '');
+  if (/^https?:\/\/[^/]+$/i.test(raw)) {
+    return `${raw}/api/v1`;
+  }
+  return raw || '/api/v1';
 }
 
 export function createApiClient(): ApiClientPort {

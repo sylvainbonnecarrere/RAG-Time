@@ -4,9 +4,10 @@
 .DESCRIPTION
     Conforme a US-DEVOPS-11 (Cloture Jalon 4) :
     1. Verifie PostgreSQL (5432), Redis (6379) et Ollama (11434)
-    2. Applique les migrations Alembic (alembic upgrade head)
-    3. Demarre Uvicorn FastAPI (port 8000) et le Worker ARQ (ingestion asynchrone)
-    4. Demarre Vite (port 3000) avec proxy /api -> http://localhost:8000
+    2. Verifie la disponibilite des ports 8000 (API) et 3000 (Frontend)
+    3. Applique les migrations Alembic (alembic upgrade head)
+    4. Demarre Uvicorn FastAPI (port 8000) + Worker ARQ, attend /health OK
+    5. Demarre Vite (port 3000 --strictPort) avec proxy /api -> http://localhost:8000
 #>
 
 $ErrorActionPreference = "Stop"
@@ -21,6 +22,15 @@ python scripts/verify_backend_readiness.py
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Infrastructure socle (PostgreSQL, Redis ou Ollama) indisponible."
     exit 1
+}
+
+foreach ($port in @(8000, 3000)) {
+    $existing = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($existing) {
+        $proc = Get-Process -Id $existing.OwningProcess -ErrorAction SilentlyContinue
+        Write-Error ("Le port {0} est deja occupe par {1} (PID {2}). Fermez cet ancien processus (Stop-Process -Id {2} -Force) avant de lancer npm run dev:stack." -f $port, $proc.ProcessName, $existing.OwningProcess)
+        exit 1
+    }
 }
 
 $env:PYTHONPATH = Join-Path $RepoRoot "backend"
@@ -48,14 +58,28 @@ try {
         -WorkingDirectory $RepoRoot `
         -PassThru -NoNewWindow
 
-    Start-Sleep -Seconds 2
-    if ($ApiProc.HasExited) {
-        throw "Le serveur FastAPI a quitte prematurement (verifiez si le port 8000 est deja utilise)."
+    $apiReady = $false
+    for ($i = 0; $i -lt 30; $i++) {
+        if ($ApiProc.HasExited) {
+            throw "Le serveur FastAPI a quitte prematurement."
+        }
+        try {
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:8000/health" -TimeoutSec 1
+            if ($health.status -eq "healthy" -or $health.status -eq "ok") {
+                $apiReady = $true
+                break
+            }
+        } catch {
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    if (-not $apiReady) {
+        throw "Le serveur FastAPI sur http://127.0.0.1:8000/health n'a pas repondu a temps."
     }
 
-    Write-Host "[4/4] Demarrage du Frontend Vite (http://localhost:3000, mode reel)..." -ForegroundColor Green
-    Write-Host "Appuyez sur Ctrl+C pour arreter proprement toute la pile." -ForegroundColor DarkGray
-    npm run dev
+    Write-Host "[4/4] Demarrage du Frontend Vite (http://localhost:3000, mode reel strictPort)..." -ForegroundColor Green
+    Write-Host "Ouvrez http://localhost:3000 et appuyez sur Ctrl+C pour arreter toute la pile." -ForegroundColor DarkGray
+    npx vite --port=3000 --strictPort --host=0.0.0.0
 }
 finally {
     Write-Host "`nArret des processus backend RAGTIME..." -ForegroundColor Yellow
