@@ -86,9 +86,9 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
     }
   };
 
-  const handleApplyPreset = (presetEmail: string, presetName: string) => {
+  const handleApplyPreset = (presetEmail: string, _presetName: string) => {
     setEmail(presetEmail);
-    setPassword('SecNumCloud2026!');
+    setPassword('RagTime2026!SecOps');
     setErrors({});
   };
 
@@ -267,7 +267,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                 type="button"
                 onClick={() =>
                   handleApplyPreset(
-                    'admin@ragtime.fr',
+                    'admin@ragtime.local',
                     'Admin RAGTIME (Sécurité)'
                   )
                 }
@@ -277,7 +277,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                   <UserCheck className="w-3.5 h-3.5 text-indigo-400" />
                   <span className="text-zinc-200 font-medium">Admin RAGTIME</span>
                   <span className="text-[10px] text-zinc-500 font-mono">
-                    (admin@ragtime.fr)
+                    (admin@ragtime.local)
                   </span>
                 </div>
                 <span className="text-[10px] font-mono text-indigo-300 bg-indigo-950/80 border border-indigo-800 px-1.5 py-0.5 rounded">
@@ -289,7 +289,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                 type="button"
                 onClick={() =>
                   handleApplyPreset(
-                    'auditeur@ragtime-enterprise.internal',
+                    'auditeur@ragtime.local',
                     'Auditeur Conformité'
                   )
                 }
@@ -299,7 +299,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                   <span className="text-zinc-200 font-medium">Auditeur Sécurité</span>
                   <span className="text-[10px] text-zinc-500 font-mono">
-                    (auditeur@ragtime-enterprise.internal)
+                    (auditeur@ragtime.local)
                   </span>
                 </div>
                 <span className="text-[10px] font-mono text-emerald-300 bg-emerald-950/80 border border-emerald-800 px-1.5 py-0.5 rounded">

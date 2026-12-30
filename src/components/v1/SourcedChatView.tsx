@@ -416,12 +416,20 @@ export const SourcedChatView: React.FC<SourcedChatViewProps> = ({
       return;
     }
     setIsLoadingDocs(true);
-    defaultApiClient.getDocuments(activeTenant.id).then((docs) => {
-      if (isMounted) {
-        setDomainDocCount(docs.length);
-        setIsLoadingDocs(false);
-      }
-    });
+    defaultApiClient
+      .getDocuments(activeTenant.id)
+      .then((docs) => {
+        if (isMounted) {
+          setDomainDocCount(docs.length);
+          setIsLoadingDocs(false);
+        }
+      })
+      .catch(() => {
+        if (isMounted) {
+          setDomainDocCount(0);
+          setIsLoadingDocs(false);
+        }
+      });
     return () => {
       isMounted = false;
     };
@@ -605,10 +613,15 @@ export const SourcedChatView: React.FC<SourcedChatViewProps> = ({
     setMessages((prev) => [...prev, userMessage]);
     setInputQuery('');
 
-    // Démarrage du streaming SSE avec les 8 événements
-    await startStream(sanitizedQuery, activeTenant.id, (completedMsg) => {
-      setMessages((prev) => [...prev, completedMsg]);
-    });
+    // Démarrage du streaming SSE avec les 8 événements et le preset actif
+    await startStream(
+      sanitizedQuery,
+      activeTenant.id,
+      (completedMsg) => {
+        setMessages((prev) => [...prev, completedMsg]);
+      },
+      { presetId: activePreset?.id }
+    );
   };
 
   const handleQuickQuestion = (q: string) => {

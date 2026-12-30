@@ -49,19 +49,30 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setActivePreset(null);
       return;
     }
-    const list = await defaultApiClient.getPresets(activeTenant.id);
-    setPresets(list);
-    const active = list.find((p) => p.is_active) || list[0] || null;
-    setActivePreset(active);
+    try {
+      const list = await defaultApiClient.getPresets(activeTenant.id);
+      setPresets(list);
+      const active = list.find((p) => p.is_active) || list[0] || null;
+      setActivePreset(active);
+    } catch {
+      setPresets([]);
+      setActivePreset(null);
+    }
   }, [activeTenant]);
 
   const refreshTenants = useCallback(async () => {
-    const list = await defaultApiClient.getTenants();
-    setTenants(list);
-    const activeId = defaultApiClient.getActiveTenantId();
-    const current = list.find((t) => t.id === activeId) || list[0] || null;
-    setActiveTenant(current);
-    setIsLoadingTenants(false);
+    try {
+      const list = await defaultApiClient.getTenants();
+      setTenants(list);
+      const activeId = defaultApiClient.getActiveTenantId();
+      const current = list.find((t) => t.id === activeId) || list[0] || null;
+      if (current && current.id !== activeId) {
+        defaultApiClient.switchTenant(current.id);
+      }
+      setActiveTenant(current);
+    } finally {
+      setIsLoadingTenants(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -103,6 +114,7 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       system_instructions?: string;
     }) => {
       const created = await defaultApiClient.createTenant(data);
+      defaultApiClient.switchTenant(created.id);
       const updatedList = await defaultApiClient.getTenants();
       setTenants(updatedList);
       setActiveTenant(created);
@@ -132,6 +144,9 @@ export const TenantProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setTenants(updatedList);
       const activeId = defaultApiClient.getActiveTenantId();
       const current = updatedList.find((t) => t.id === activeId) || updatedList[0] || null;
+      if (current) {
+        defaultApiClient.switchTenant(current.id);
+      }
       setActiveTenant(current);
       setTenantSwitchCount((prev) => prev + 1);
     },

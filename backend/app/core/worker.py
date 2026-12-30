@@ -6,6 +6,7 @@ et la persistance des fragments sous PostgreSQL pgvector avec RLS.
 
 import asyncio
 import logging
+import time
 import uuid
 from typing import Any, ClassVar
 
@@ -72,8 +73,11 @@ async def process_document_ingestion(
         extracted_text = raw_content or ""
 
     # Étape 2 : Nettoyage mécanique déterministe
+    clean_start = time.perf_counter()
     clean_result = cleaner.clean(extracted_text)
+    clean_duration_ms = round((time.perf_counter() - clean_start) * 1000.0, 2)
     cleaned_text = clean_result.cleaned_text
+    removed_chars = clean_result.invisibles_removed + clean_result.html_tags_removed
 
     async with get_tenant_session(ten_uuid) as session:
         # Récupération du preset actif pour le tenant
@@ -122,7 +126,7 @@ async def process_document_ingestion(
                 chunk_metadata={
                     "char_start": rc.char_start,
                     "char_end": rc.char_end,
-                    "clean_duration_ms": clean_result.duration_ms,
+                    "clean_duration_ms": clean_duration_ms,
                     "strategy": rc.strategy_used,
                 },
             )
@@ -143,10 +147,12 @@ async def process_document_ingestion(
         doc_update_vals: dict[str, Any] = {
             "total_chunks": len(db_chunks),
             "cleaning_stats": {
-                "original_length": clean_result.original_length,
-                "cleaned_length": clean_result.cleaned_length,
-                "removed_chars": clean_result.removed_chars,
-                "duration_ms": clean_result.duration_ms,
+                "original_length": clean_result.original_char_count,
+                "cleaned_length": clean_result.cleaned_char_count,
+                "removed_chars": removed_chars,
+                "invisibles_removed": clean_result.invisibles_removed,
+                "html_tags_removed": clean_result.html_tags_removed,
+                "duration_ms": clean_duration_ms,
             },
         }
         if doc_title:

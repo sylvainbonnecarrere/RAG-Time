@@ -47,6 +47,48 @@ ALLOWED_MIME_TYPES = {
 MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 Mo
 
 
+def extract_text_from_upload(file_bytes: bytes, file_type: str) -> str:
+    """
+    Extrait le contenu textuel exploitable d'un fichier téléversé (US-BACK-13).
+    Pour les PDF binaires, utilise PyMuPDF page par page avec marqueurs [Page N].
+    """
+    if file_type == "pdf":
+        import pymupdf  # PyMuPDF (CPU local, sans OCR externe)
+
+        try:
+            pages_text: list[str] = []
+            with pymupdf.open(stream=file_bytes, filetype="pdf") as pdf_doc:
+                if getattr(pdf_doc, "needs_pass", False):
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail="Le fichier PDF est protégé par mot de passe et ne peut pas être indexé.",
+                    )
+                for idx, page in enumerate(pdf_doc, start=1):
+                    text = str(page.get_text("text") or "").strip()
+                    if text:
+                        pages_text.append(f"[Page {idx}]\n{text}")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Le fichier PDF est corrompu ou illisible.",
+            ) from exc
+
+        extracted = "\n\n".join(pages_text).strip()
+        if not extracted:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Aucun texte extractible n'a été trouvé dans ce fichier PDF.",
+            )
+        return extracted
+
+    try:
+        return file_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return file_bytes.decode("latin-1", errors="replace")
+
+
 @router.get("", response_model=list[DocumentRead])
 async def list_documents_for_tenant(tenant_id: uuid.UUID):
     """
@@ -156,11 +198,8 @@ async def upload_document(
     }
     file_type = type_mapping.get(ext, "txt")
 
-    # Décodage textuel (si textuel)
-    try:
-        raw_text = file_bytes.decode("utf-8")
-    except UnicodeDecodeError:
-        raw_text = file_bytes.decode("latin-1", errors="replace")
+    # Décodage / extraction textuelle (PDF via PyMuPDF ou texte brut UTF-8)
+    raw_text = extract_text_from_upload(file_bytes, file_type)
 
     async with get_tenant_session(tenant_id) as session:
         # Vérifier si un document du même nom existe déjà pour ce tenant (TNR-03 Versionnage)

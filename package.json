@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
+    "dev:mock": "vite --mode mock --port=3000 --host=0.0.0.0",
+    "dev:stack": "powershell -ExecutionPolicy Bypass -File scripts/start_local_stack.ps1",
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",

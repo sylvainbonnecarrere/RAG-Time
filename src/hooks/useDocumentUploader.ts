@@ -166,10 +166,63 @@ export function useDocumentUploader(activeTenantId: UUID | null, tenantSwitchCou
         setActiveJobs((prev) => [job, ...prev]);
 
         if (getApiMode() === 'real') {
-          await fetchDocuments();
-          setTimeout(() => {
-            setActiveJobs((prev) => prev.filter((j) => j.job_id !== job.job_id));
-          }, 4000);
+          let attempts = 0;
+          const maxAttempts = 15;
+          const pollInterval = setInterval(async () => {
+            attempts++;
+            try {
+              const latestDocs = await defaultApiClient.getDocuments(destinationTenantId);
+              if (destinationTenantId === activeTenantId) {
+                setDocuments(latestDocs);
+              }
+              const targetDoc = latestDocs.find((d) => d.id === document.id);
+              const latestVer =
+                targetDoc?.versions.find((v) => v.version_number === targetDoc.current_version) ||
+                targetDoc?.versions[targetDoc.versions.length - 1];
+              const isFinished =
+                latestVer?.status === 'indexed' ||
+                latestVer?.status === 'failed' ||
+                attempts >= maxAttempts;
+
+              if (latestVer) {
+                setActiveJobs((prev) =>
+                  prev.map((j) =>
+                    j.job_id === job.job_id
+                      ? {
+                          ...j,
+                          status: latestVer.status,
+                          progress_pct:
+                            latestVer.status === 'indexed'
+                              ? 100
+                              : latestVer.status === 'failed'
+                              ? 100
+                              : 55,
+                          step_description:
+                            latestVer.status === 'indexed'
+                              ? `Indexation pgvector complétée (${latestVer.chunks_count} chunks)`
+                              : latestVer.status === 'failed'
+                              ? 'Échec lors du traitement ARQ'
+                              : 'Traitement ARQ & vectorisation Ollama en cours...',
+                        }
+                      : j
+                  )
+                );
+              }
+
+              if (isFinished) {
+                clearInterval(pollInterval);
+                const refreshedGrouped = await defaultApiClient.getAllDocumentsGroupedByDomain();
+                setGroupedDocuments(refreshedGrouped);
+                setTimeout(() => {
+                  setActiveJobs((prev) => prev.filter((j) => j.job_id !== job.job_id));
+                }, 3000);
+              }
+            } catch {
+              if (attempts >= maxAttempts) {
+                clearInterval(pollInterval);
+              }
+            }
+          }, 1500);
           return;
         }
 

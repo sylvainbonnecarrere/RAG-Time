@@ -81,9 +81,10 @@ npm run build
 # 4. Exécuter la suite TNR automatisée (31/31)
 python scripts/run_tnr_suite.py
 
-# 5. Lancer le serveur de développement (mode mémoire par défaut)
-npm run dev # Accessible sur le port 3000
+# 5. Lancer la pile locale complète (FastAPI :8000 + Worker ARQ + Frontend Vite :3000 en mode réel)
+npm run dev:stack
 
-# 6. Ou connecter le frontend au backend FastAPI réel (http://localhost:8000)
-# VITE_API_MODE=real npm run dev
+# 6. Ou lancer uniquement le Frontend (connecté via .env à VITE_API_MODE=real, ou mode mock sans backend)
+npm run dev       # Vite sur :3000 (mode réel via .env -> proxy /api vers :8000)
+npm run dev:mock  # Vite sur :3000 (mode mémoire autonome sans backend)
 ```
