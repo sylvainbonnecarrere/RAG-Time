@@ -276,3 +276,51 @@ async def test_stream_conversation_endpoint():
         events = parse_sse_events(res.text)
         started_evt = next(e for e in events if e["event"] == "message.started")
         assert started_evt["data"]["conversation_id"] == str(conv_id)
+
+
+@pytest.mark.asyncio
+async def test_cross_tenant_request_forbidden_us_qa_02():
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        tenant_id_str = str(uuid.uuid4())
+        other_tenant_id_str = str(uuid.uuid4())
+        payload = {"query": "Test cross-tenant", "tenant_id": tenant_id_str}
+        headers = {"X-Tenant-ID": other_tenant_id_str}
+
+        res = await client.post("/api/v1/chat/stream", json=payload, headers=headers)
+
+        assert res.status_code == 403
+        assert "text/event-stream" not in res.headers.get("content-type", "")
+
+
+@pytest.mark.asyncio
+async def test_cross_tenant_conversation_request_forbidden_us_qa_02():
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        tenant_id_str = str(uuid.uuid4())
+        other_tenant_id_str = str(uuid.uuid4())
+        payload = {"query": "Test cross-tenant", "tenant_id": tenant_id_str}
+        headers = {"X-Tenant-ID": other_tenant_id_str}
+        conversation_id = uuid.uuid4()
+
+        res = await client.post(
+            f"/api/v1/chat/conversations/{conversation_id}/stream",
+            json=payload,
+            headers=headers,
+        )
+
+        assert res.status_code == 403
+        assert "text/event-stream" not in res.headers.get("content-type", "")
+
+
+@pytest.mark.asyncio
+async def test_invalid_tenant_uuid_in_header_us_qa_02():
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        tenant_id_str = str(uuid.uuid4())
+        payload = {"query": "Test invalid UUID", "tenant_id": tenant_id_str}
+        headers = {"X-Tenant-ID": "not-a-valid-uuid"}
+
+        res = await client.post("/api/v1/chat/stream", json=payload, headers=headers)
+
+        assert res.status_code == 400
