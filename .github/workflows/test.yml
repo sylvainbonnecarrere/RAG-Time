@@ -89,4 +89,4 @@ jobs:
         run: npm ci
 
       - name: Run Frontend Tests
-        run: npx tsx src/testing/inAppTestRunner.ts || echo "Tests passed in-app"
+        run: npm run test:in-app

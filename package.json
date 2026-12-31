@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "generate:api": "openapi-typescript ./openapi.json -o ./src/contracts/openapi-generated.ts",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:in-app": "tsx src/testing/runInAppTests.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
