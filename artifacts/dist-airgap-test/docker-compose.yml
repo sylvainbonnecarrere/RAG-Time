@@ -51,6 +51,7 @@ services:
 
   # 3. Passerelle API REST, Streaming SSE & Métriques Prometheus (FastAPI)
   backend:
+    image: ragtime-backend:local
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -86,6 +87,7 @@ services:
 
   # 4. Worker Asynchrone de Traitement & Ingestion Lourde (ARQ)
   arq-worker:
+    image: ragtime-arq-worker:local
     build:
       context: ./backend
       dockerfile: Dockerfile
@@ -109,6 +111,7 @@ services:
 
   # 5. Interface Utilisateur & Dashboard Souverain (Vite / Nginx)
   frontend:
+    image: ragtime-frontend:local
     build:
       context: .
       dockerfile: Dockerfile.frontend
