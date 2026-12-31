@@ -5,17 +5,17 @@ Vérifie le cycle de vie complet des domaines, le seeding des 3 presets usine et
 
 import uuid
 
-import httpx
 import pytest
 from app.main import app
 from httpx import ASGITransport
+from tests.auth_utils import authenticated_client, select_tenant
 
 
 @pytest.mark.asyncio
 async def test_tenants_crud_and_factory_presets():
     """Valide la création d'un tenant et la génération automatique des 3 presets usine."""
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         unique_slug = f"juris-defense-{uuid.uuid4().hex[:6]}"
         payload = {
             "name": "Juridique & Défense Souveraine",
@@ -33,6 +33,7 @@ async def test_tenants_crud_and_factory_presets():
         assert data["slug"] == unique_slug
         assert "id" in data
         tenant_id = data["id"]
+        await select_tenant(client, tenant_id)
 
         # 2. Vérification que les 3 presets usine ont bien été initialisés pour ce tenant
         presets_res = await client.get(f"/api/v1/tenants/{tenant_id}/presets")
@@ -69,7 +70,7 @@ async def test_tnr_08_cannot_delete_last_tenant():
     Le système doit interdire formellement la suppression s'il ne reste qu'un seul tenant (fail-safe 1 domaine min).
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         # Lister les tenants existants
         list_res = await client.get("/api/v1/tenants")
         assert list_res.status_code == 200

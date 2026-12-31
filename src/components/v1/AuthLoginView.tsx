@@ -319,7 +319,7 @@ export const AuthLoginView: React.FC<AuthLoginViewProps> = ({
             <span>Garantie de Cloisonnement & Conformité</span>
           </div>
           <p className="text-[11px] leading-relaxed">
-            Dès l'authentification, chaque requête HTTP vers l'API Gateway FastAPI reçoit automatiquement l'en-tête d'isolation <code className="text-zinc-200 font-mono bg-zinc-950 px-1 py-0.5 rounded">X-Tenant-ID</code> et le token de session JWT éphémère.
+            Dès l'authentification, chaque requête HTTP vers l'API Gateway FastAPI reçoit automatiquement l'en-tête d'isolation <code className="text-zinc-200 font-mono bg-zinc-950 px-1 py-0.5 rounded">X-Tenant-ID</code> et le cookie de session HTTP-Only.
           </p>
         </div>
 

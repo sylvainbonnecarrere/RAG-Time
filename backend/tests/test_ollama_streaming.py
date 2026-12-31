@@ -24,6 +24,7 @@ from app.domain.ports.reranker import RerankedChunk
 from app.infrastructure.rag.ollama_llm import OllamaLLMStreamingAdapter
 from app.main import app
 from httpx import ASGITransport
+from tests.auth_utils import authenticated_client, select_tenant
 
 
 def test_grounded_prompt_builder_injects_tenant_prompt_and_citations():
@@ -259,7 +260,7 @@ async def test_chat_stream_service_injects_tenant_system_prompt() -> None:
 
     try:
         transport = ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        async with authenticated_client(transport) as client:
             slug = f"tenant-sys-{uuid.uuid4().hex[:6]}"
             t_res = await client.post(
                 "/api/v1/tenants",
@@ -273,6 +274,7 @@ async def test_chat_stream_service_injects_tenant_system_prompt() -> None:
             )
             assert t_res.status_code == 201
             tenant_id = t_res.json()["id"]
+            await select_tenant(client, tenant_id)
 
             # Indexer 1 document pour franchir TNR-09
             from tests.test_sse_stream import index_test_document_and_chunk

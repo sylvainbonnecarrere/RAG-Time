@@ -5,14 +5,14 @@ Revises:
 Create Date: 2026-10-02 18:30:00.000000
 
 """
-from typing import Sequence, Union
+from collections.abc import Sequence
+
 from alembic import op
-import sqlalchemy as sa
 
 revision: str = '001_init_schema'
-down_revision: Union[str, None] = None
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = None
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -23,21 +23,28 @@ def upgrade() -> None:
     op.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto;")
 
     # 1.b Configuration Rôle Applicatif Non-Superuser pour RLS
-    op.execute("""
-    DO $$
-    BEGIN
-        IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'ragtime_app') THEN
-            CREATE ROLE ragtime_app WITH LOGIN PASSWORD 'ragtime_local_db_secret_pass' NOSUPERUSER NOBYPASSRLS;
-        END IF;
-    END
-    $$;
-    GRANT ALL PRIVILEGES ON DATABASE ragtime_db TO ragtime_app;
-    GRANT ALL ON SCHEMA public TO ragtime_app;
-    GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ragtime_app;
-    GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ragtime_app;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ragtime_app;
-    GRANT ragtime_app TO ragtime;
-    """)
+    role_statements = (
+        """
+        DO $$
+        BEGIN
+            IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'ragtime_app') THEN
+                CREATE ROLE ragtime_app WITH NOLOGIN NOSUPERUSER NOBYPASSRLS;
+            END IF;
+        END;
+        $$;
+        """,
+        "ALTER ROLE ragtime_app WITH NOLOGIN NOSUPERUSER NOBYPASSRLS;",
+        "ALTER ROLE ragtime_app PASSWORD NULL;",
+        "GRANT ALL PRIVILEGES ON DATABASE ragtime_db TO ragtime_app;",
+        "GRANT ALL ON SCHEMA public TO ragtime_app;",
+        "GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ragtime_app;",
+        "GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ragtime_app;",
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ragtime_app;",
+        "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO ragtime_app;",
+        "GRANT ragtime_app TO ragtime;",
+    )
+    for statement in role_statements:
+        op.execute(statement)
 
     # 2. Table des Tenants
     op.execute("""
@@ -234,6 +241,24 @@ def upgrade() -> None:
     BEFORE UPDATE ON rag_presets
     FOR EACH ROW
     EXECUTE FUNCTION fn_freeze_preset_on_ingested_docs();
+    """)
+
+    # Les default privileges peuvent avoir accordé les tables de principals
+    # créées précédemment. La migration 002 refait ce REVOKE après leur création.
+    op.execute("""
+    DO $$
+    BEGIN
+        IF to_regclass('public.app_users') IS NOT NULL THEN
+            REVOKE ALL ON app_users FROM ragtime_app;
+        END IF;
+        IF to_regclass('public.tenant_memberships') IS NOT NULL THEN
+            REVOKE ALL ON tenant_memberships FROM ragtime_app;
+        END IF;
+        IF to_regclass('public.conversations') IS NOT NULL THEN
+            REVOKE ALL ON conversations FROM ragtime_app;
+        END IF;
+    END;
+    $$;
     """)
 
 

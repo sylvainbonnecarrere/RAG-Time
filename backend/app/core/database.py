@@ -11,7 +11,6 @@ from contextlib import asynccontextmanager
 
 from app.core.config import settings
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import AsyncAdaptedQueuePool, NullPool
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -47,10 +46,7 @@ async def set_tenant_context(session: AsyncSession, tenant_id: uuid.UUID) -> Non
     1. Bascule locale sur le rôle applicatif ragtime_app (NOSUPERUSER, NOBYPASSRLS)
     2. Affecte app.current_tenant_id via set_config (session-level garanti jusqu'au RESET dans finally)
     """
-    try:
-        await session.execute(text("SET ROLE ragtime_app;"))
-    except SQLAlchemyError as exc:
-        logger.debug("Bascule SET ROLE ragtime_app non applicable : %s", exc)
+    await session.execute(text("SET ROLE ragtime_app;"))
     await session.execute(
         text("SELECT set_config('app.current_tenant_id', :tenant_id, false);"),
         {"tenant_id": str(tenant_id)},
@@ -59,14 +55,17 @@ async def set_tenant_context(session: AsyncSession, tenant_id: uuid.UUID) -> Non
 
 async def reset_tenant_context(session: AsyncSession) -> None:
     """
-    Réinitialise impérativement la variable de session et le rôle
-    pour éliminer tout risque de pollution inter-tenant dans le pool asyncpg.
+    Réinitialise la variable de session et le rôle.
+
+    Toute erreur est propagée et invalide la connexion : elle ne doit jamais
+    être restituée au pool avec un contexte tenant ou un rôle résiduel.
     """
-    await session.execute(text("RESET app.current_tenant_id;"))
     try:
+        await session.execute(text("RESET app.current_tenant_id;"))
         await session.execute(text("RESET ROLE;"))
-    except SQLAlchemyError as exc:
-        logger.debug("RESET ROLE non applicable : %s", exc)
+    except Exception:
+        await session.invalidate()
+        raise
 
 
 @asynccontextmanager
@@ -86,12 +85,13 @@ async def get_tenant_session(tenant_id: uuid.UUID) -> AsyncGenerator[AsyncSessio
             await session.rollback()
             raise
         finally:
-            # Règle vitale TNR-02 : Assainissement impératif du pool asyncpg
+            # Règle vitale TNR-02 : aucune connexion non réinitialisée au pool.
+            await reset_tenant_context(session)
             try:
-                await reset_tenant_context(session)
                 await session.commit()
-            except SQLAlchemyError as exc:
-                logger.warning("Échec de la réinitialisation du contexte tenant : %s", exc)
+            except Exception:
+                await session.invalidate()
+                raise
 
 
 async def get_db_session() -> AsyncGenerator[AsyncSession, None]:

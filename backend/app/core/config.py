@@ -22,6 +22,9 @@ class Settings(BaseSettings):
 
     # Base de données PostgreSQL + pgvector
     DATABASE_URL: str = "postgresql+asyncpg://ragtime:ragtime_local_db_secret_pass@localhost:5432/ragtime_db"
+    # URL bootstrap réservée aux migrations et à la provision des rôles.
+    # Les conteneurs applicatifs ne doivent jamais recevoir cette variable.
+    BOOTSTRAP_DATABASE_URL: str | None = None
 
     # Redis & ARQ Worker
     REDIS_URL: str = "redis://localhost:6379/0"

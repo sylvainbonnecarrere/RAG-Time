@@ -37,6 +37,7 @@ from app.infrastructure.rag.reranker import LocalCrossEncoderAdapter
 from app.models.audit import QueryLog
 from app.models.presets import RagPreset
 from app.models.tenants import Tenant
+from app.services.principal_service import AuthorizationError, Principal
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -47,7 +48,10 @@ logger = logging.getLogger(__name__)
 class ChatStreamRequest(BaseModel):
     """Payload de requête pour le streaming conversationnel SSE."""
     query: str = Field(min_length=1, max_length=4000, description="Requête de l'utilisateur")
-    tenant_id: uuid.UUID = Field(description="UUID du domaine souverain actif")
+    tenant_id: uuid.UUID | None = Field(
+        default=None,
+        description="Sélecteur optionnel parmi les memberships du principal",
+    )
     conversation_id: uuid.UUID | None = Field(default=None, description="Identifiant de conversation (créé si omis)")
     preset_id: uuid.UUID | None = Field(default=None, description="Preset de retrieval optionnel")
 
@@ -92,10 +96,14 @@ class ChatStreamService:
         self,
         request: ChatStreamRequest,
         last_event_id_header: str | None = None,
+        principal: Principal | None = None,
     ) -> AsyncGenerator[str, None]:
         """
-        Génère les 8 événements SSE ordonnés avec résilience aux micro-coupures.
+        Génère les 8 événements SSE avec un principal et un tenant validés.
         """
+        if principal is None or principal.tenant_id is None:
+            raise AuthorizationError("Principal et tenant validés requis")
+        tenant_id = principal.tenant_id
         message_id = uuid.uuid4()
         conversation_id = request.conversation_id or uuid.uuid4()
         last_client_evt = self._parse_last_event_id(last_event_id_header)
@@ -118,13 +126,13 @@ class ChatStreamService:
         # Connexion à la base avec contexte RLS strict
         session: AsyncSession = async_session_factory()
         try:
-            await set_tenant_context(session, request.tenant_id)
+            await set_tenant_context(session, tenant_id)
 
             # 2. Garde Éthique Anti-Hallucination sur Domaine Vierge (US-IA-09 & TNR-09)
-            domain_decision = await self._guardrail.check_domain_readiness(session, request.tenant_id)
+            domain_decision = await self._guardrail.check_domain_readiness(session, tenant_id)
             if not domain_decision.allowed:
                 TENANT_QUERIES_COUNTER.labels(
-                    tenant_id=str(request.tenant_id),
+                    tenant_id=str(tenant_id),
                     status=f"blocked_{domain_decision.status}",
                 ).inc()
                 async for frame in emit("message.failed", {
@@ -143,7 +151,7 @@ class ChatStreamService:
             if request.preset_id:
                 preset_stmt = select(RagPreset).where(
                     RagPreset.id == request.preset_id,
-                    RagPreset.tenant_id == request.tenant_id,
+                    RagPreset.tenant_id == tenant_id,
                 )
                 preset_res = await session.execute(preset_stmt)
                 preset_obj = preset_res.scalar_one_or_none()
@@ -163,7 +171,7 @@ class ChatStreamService:
             retrieval_start = time.perf_counter()
             hybrid_results = await self._hybrid_retriever.search_hybrid(
                 session=session,
-                tenant_id=request.tenant_id,
+                tenant_id=tenant_id,
                 query_text=request.query,
                 top_k=top_k * 2,  # Pool étendu pour le reranker
                 dense_threshold=similarity_threshold,
@@ -219,7 +227,7 @@ class ChatStreamService:
                 yield frame
 
             # 7. Chargement du prompt système du domaine & Événement 04 : generation.started
-            tenant_prompt_stmt = select(Tenant.system_prompt).where(Tenant.id == request.tenant_id)
+            tenant_prompt_stmt = select(Tenant.system_prompt).where(Tenant.id == tenant_id)
             tenant_prompt_res = await session.execute(tenant_prompt_stmt)
             tenant_system_prompt = tenant_prompt_res.scalar_one_or_none()
 
@@ -309,19 +317,19 @@ class ChatStreamService:
                 chunks_retrieved_count=len(reranked_chunks),
                 top_similarity_score=top_score,
                 avg_similarity_score=round(avg_score, 4) if avg_score is not None else None,
-                tenant_id=request.tenant_id,
+                tenant_id=tenant_id,
                 preset_id=request.preset_id,
             )
             session.add(query_log)
             await session.commit()
-            TENANT_QUERIES_COUNTER.labels(tenant_id=str(request.tenant_id), status="completed").inc()
+            TENANT_QUERIES_COUNTER.labels(tenant_id=str(tenant_id), status="completed").inc()
 
         except asyncio.CancelledError:
             logger.info("Flux SSE annulé par le client pour la requête %s", message_id)
             raise
         except Exception:
             logger.exception("Erreur d'exécution dans le flux SSE")
-            TENANT_QUERIES_COUNTER.labels(tenant_id=str(request.tenant_id), status="failed").inc()
+            TENANT_QUERIES_COUNTER.labels(tenant_id=str(tenant_id), status="failed").inc()
             async for frame in emit("message.failed", {
                 "error_code": "ERR_STREAM_FAILED",
                 "message_user_safe": "Une erreur inattendue est survenue lors de l'inférence streaming.",
@@ -331,5 +339,10 @@ class ChatStreamService:
         finally:
             try:
                 await reset_tenant_context(session)
+            except Exception:
+                # Ne jamais rendre au pool une connexion dont le contexte
+                # tenant ou le rôle n'a pas été réinitialisé.
+                await session.invalidate()
+                raise
             finally:
                 await session.close()

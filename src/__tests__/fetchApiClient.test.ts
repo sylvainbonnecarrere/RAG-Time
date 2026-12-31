@@ -59,6 +59,25 @@ describe('J4-3 : FetchApiClient raccordé aux routes /openapi.json', () => {
     }
   });
 
+  test('TNR-13 : aucune requête réelle n’envoie de header Authorization Bearer', async () => {
+    const tenantId = '11111111-1111-1111-1111-111111111111';
+    const mock = createMockFetch(
+      () => new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    );
+    try {
+      const client = new FetchApiClient('/api/v1');
+      client.switchTenant(tenantId);
+      await client.getTenants();
+
+      const headers = mock.calls[0].init?.headers as Record<string, string>;
+      expect(mock.calls[0].init?.credentials).toBe('include');
+      expect(headers['X-Tenant-ID']).toBe(tenantId);
+      expect(headers['Authorization']).toBeUndefined();
+    } finally {
+      mock.restore();
+    }
+  });
+
   test('updateTenant utilise PUT /tenants/{id} avec TenantUpdate et X-Tenant-ID', async () => {
     const tenantId = '11111111-1111-1111-1111-111111111111';
     const mock = createMockFetch(() =>

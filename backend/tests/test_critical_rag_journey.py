@@ -11,6 +11,7 @@ from app.core.worker import IngestionQueueService, process_document_ingestion
 from app.infrastructure.rag.ollama_embedding import OllamaEmbeddingAdapter
 from app.main import app
 from httpx import ASGITransport
+from tests.auth_utils import authenticated_client, select_tenant
 
 
 async def create_test_tenant(client: httpx.AsyncClient) -> str:
@@ -25,7 +26,9 @@ async def create_test_tenant(client: httpx.AsyncClient) -> str:
     }
     res = await client.post("/api/v1/tenants", json=payload)
     assert res.status_code == 201
-    return res.json()["id"]
+    tenant_id = res.json()["id"]
+    await select_tenant(client, tenant_id)
+    return tenant_id
 
 
 def parse_sse_events(raw_sse_text: str) -> list[dict]:
@@ -66,7 +69,7 @@ async def test_critical_rag_journey_end_to_end(monkeypatch):
     monkeypatch.setattr(OllamaEmbeddingAdapter, "embed_batch", fake_embed_batch)
 
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
         files = {"file": (doc_name, io.BytesIO(content), "text/markdown")}
         data = {"sha256": sha256_checksum, "description": "Document de test US-QA-04"}

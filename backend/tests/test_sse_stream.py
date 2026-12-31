@@ -21,6 +21,7 @@ from app.models.chunks import DocumentChunk
 from app.models.documents import Document, DocumentVersion
 from httpx import ASGITransport
 from sqlalchemy import select
+from tests.auth_utils import authenticated_client, select_tenant
 
 
 def parse_sse_events(raw_sse_text: str) -> list[dict]:
@@ -60,7 +61,9 @@ async def create_test_tenant(client: httpx.AsyncClient) -> str:
     }
     res = await client.post("/api/v1/tenants", json=payload)
     assert res.status_code == 201
-    return res.json()["id"]
+    tenant_id = res.json()["id"]
+    await select_tenant(client, tenant_id)
+    return tenant_id
 
 
 async def index_test_document_and_chunk(tenant_uuid: uuid.UUID, content: str, doc_name: str = "Reglement_Financier.pdf") -> uuid.UUID:
@@ -117,7 +120,7 @@ async def test_empty_domain_triggers_ethical_guard_tnr_09():
     sans jamais lancer la génération LLM.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
 
         payload = {
@@ -155,7 +158,7 @@ async def test_full_sse_stream_pipeline_8_events_nominal():
     transport des sources thermiques, TTFT et persistance dans query_logs.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id_str = await create_test_tenant(client)
         tenant_uuid = uuid.UUID(tenant_id_str)
 
@@ -224,7 +227,7 @@ async def test_sse_reconnection_last_event_id_resilience_tnr_06():
     le serveur saute les 3 premiers événements déjà reçus et reprend à partir du 4ème.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id_str = await create_test_tenant(client)
         tenant_uuid = uuid.UUID(tenant_id_str)
 
@@ -257,17 +260,21 @@ async def test_stream_conversation_endpoint():
     avec conservation de la conversation_id.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id_str = await create_test_tenant(client)
         tenant_uuid = uuid.UUID(tenant_id_str)
 
         await index_test_document_and_chunk(tenant_uuid, "Documentation souveraine RAGTIME.")
 
-        conv_id = uuid.uuid4()
         payload = {
             "query": "Quel est le nom de la plateforme ?",
             "tenant_id": tenant_id_str,
         }
+        create_res = await client.post("/api/v1/chat/stream", json=payload)
+        assert create_res.status_code == 200
+        created_events = parse_sse_events(create_res.text)
+        created_started = next(e for e in created_events if e["event"] == "message.started")
+        conv_id = uuid.UUID(created_started["data"]["conversation_id"])
 
         url = f"/api/v1/chat/conversations/{conv_id}/stream"
         res = await client.post(url, json=payload)
@@ -281,7 +288,7 @@ async def test_stream_conversation_endpoint():
 @pytest.mark.asyncio
 async def test_cross_tenant_request_forbidden_us_qa_02():
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id_str = str(uuid.uuid4())
         other_tenant_id_str = str(uuid.uuid4())
         payload = {"query": "Test cross-tenant", "tenant_id": tenant_id_str}
@@ -296,7 +303,7 @@ async def test_cross_tenant_request_forbidden_us_qa_02():
 @pytest.mark.asyncio
 async def test_cross_tenant_conversation_request_forbidden_us_qa_02():
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id_str = str(uuid.uuid4())
         other_tenant_id_str = str(uuid.uuid4())
         payload = {"query": "Test cross-tenant", "tenant_id": tenant_id_str}
@@ -316,7 +323,7 @@ async def test_cross_tenant_conversation_request_forbidden_us_qa_02():
 @pytest.mark.asyncio
 async def test_invalid_tenant_uuid_in_header_us_qa_02():
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id_str = str(uuid.uuid4())
         payload = {"query": "Test invalid UUID", "tenant_id": tenant_id_str}
         headers = {"X-Tenant-ID": "not-a-valid-uuid"}
@@ -329,7 +336,7 @@ async def test_invalid_tenant_uuid_in_header_us_qa_02():
 @pytest.mark.asyncio
 async def test_same_tenant_id_in_header_and_payload_empty_domain_us_qa_03():
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
         payload = {
             "query": "Quel est le ratio CET1 exigé par la réglementation ?",
