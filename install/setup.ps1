@@ -280,7 +280,7 @@ if (-not (Test-Path $EnvFile) -or $ForceEnv) {
 } else {
     Write-Success "Fichier .env déjà existant (conservé, utiliser -ForceEnv pour réinitialiser)."
     if (-not (Select-String -Path $EnvFile -Pattern '^RAGTIME_DB_PASSWORD=' -Quiet)) {
-        Write-WarningMsg ".env existant sans RAGTIME_DB_PASSWORD : ajoutez un secret applicatif distinct avant docker compose."
+        Write-WarningMsg "Le .env existant ne contient pas RAGTIME_DB_PASSWORD. Ajoutez un secret applicatif distinct avant docker compose."
     }
     if (-not (Select-String -Path $EnvFile -Pattern '^BOOTSTRAP_DATABASE_URL=' -Quiet)) {
         Write-WarningMsg ".env existant sans BOOTSTRAP_DATABASE_URL : configurer l'URL bootstrap réservée aux migrations."
