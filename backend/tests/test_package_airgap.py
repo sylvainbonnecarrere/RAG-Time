@@ -320,3 +320,19 @@ def test_installer_rejects_similar_model_names(tmp_path: Path, monkeypatch):
     assert result.returncode != 0
     assert "Modèle Ollama requis absent" in result.stderr
     assert "Démarrage de la stack" not in result.stdout
+
+
+def test_packaging_rejects_non_empty_output_dir(tmp_path: Path, monkeypatch):
+    output = tmp_path / "bundle"
+    output.mkdir()
+    (output / ".env").write_text("placeholder", encoding="utf-8")
+    (output / "models").mkdir()
+    (output / "models" / "stale.bin").write_text("stale", encoding="utf-8")
+
+    with pytest.raises(FileExistsError, match="Dossier de sortie non vide"):
+        _run_dry_run(output, monkeypatch)
+
+    assert (output / ".env").read_text(encoding="utf-8") == "placeholder"
+    assert (output / "models" / "stale.bin").read_text(encoding="utf-8") == "stale"
+    assert not (output / "images").exists()
+    assert not (output / "manifest.sha256").exists()

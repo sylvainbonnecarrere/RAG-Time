@@ -257,6 +257,8 @@ def main():
     args = parser.parse_args()
 
     out = os.path.abspath(args.output_dir)
+    if os.path.exists(out) and os.listdir(out):
+        raise FileExistsError(f"Dossier de sortie non vide : {out}")
     images_dir = os.path.join(out, "images")
     models_dir = os.path.join(out, "models")
     os.makedirs(images_dir, exist_ok=True)
