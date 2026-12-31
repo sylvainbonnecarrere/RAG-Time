@@ -1,13 +1,18 @@
 """Tests du fail-closed du manifeste air-gap."""
 
+import importlib.util
 import subprocess
 from pathlib import Path
 
-from scripts.package_airgap import generate_install_airgap_script
+SCRIPT_PATH = Path(__file__).parents[2] / "scripts" / "package_airgap.py"
 
 
 def _generate_installer(tmp_path: Path) -> Path:
-    generate_install_airgap_script(str(tmp_path))
+    spec = importlib.util.spec_from_file_location("package_airgap", SCRIPT_PATH)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.generate_install_airgap_script(str(tmp_path))
     return tmp_path / "install_airgap.sh"
 
 
@@ -17,6 +22,7 @@ def test_missing_manifest_fails_closed(tmp_path: Path):
     result = subprocess.run(
         ["bash", str(script)],
         cwd=tmp_path,
+        check=False,
         capture_output=True,
         text=True,
     )
@@ -33,6 +39,7 @@ def test_corrupted_manifest_fails_closed(tmp_path: Path):
     result = subprocess.run(
         ["bash", str(script)],
         cwd=tmp_path,
+        check=False,
         capture_output=True,
         text=True,
     )
