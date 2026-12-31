@@ -8,6 +8,7 @@ et produit un bundle d'installation 100% autonome sans connexion Internet.
 import argparse
 import gzip
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -36,6 +37,76 @@ def compute_sha256(filepath: str) -> str:
         while chunk := f.read(1024 * 1024):
             hasher.update(chunk)
     return hasher.hexdigest()
+
+
+def _normalize_ollama_model(model: str) -> str:
+    """Ajoute le tag latest lorsqu'il est omis."""
+    if ":" not in model.rsplit("/", 1)[-1]:
+        return f"{model}:latest"
+    return model
+
+
+def _model_manifest_relative_path(model: str) -> str:
+    """Construit le chemin du manifeste dans le store Ollama."""
+    normalized = _normalize_ollama_model(model)
+    name, tag = normalized.rsplit(":", 1)
+    parts = name.split("/")
+    if parts[0] == "registry.ollama.ai":
+        parts = parts[1:]
+    if len(parts) == 1:
+        parts.insert(0, "library")
+    return os.path.join("manifests", "registry.ollama.ai", *parts, tag)
+
+
+def _ollama_blob_relative_path(digest: str) -> str:
+    """Valide un digest SHA-256 et retourne son chemin de blob."""
+    algorithm, separator, value = digest.partition(":")
+    if (
+        algorithm != "sha256"
+        or not separator
+        or len(value) != 64
+        or any(character not in "0123456789abcdef" for character in value)
+    ):
+        raise ValueError(f"Digest Ollama invalide : {digest}")
+    return os.path.join("blobs", f"sha256-{value}")
+
+
+def copy_required_ollama_models(models_source: str, models_dir: str) -> None:
+    """Copie uniquement les fichiers référencés par les modèles autorisés."""
+    required_files = set()
+    for model in OLLAMA_MODELS:
+        normalized = _normalize_ollama_model(model)
+        manifest_relative = _model_manifest_relative_path(model)
+        manifest_path = os.path.join(models_source, manifest_relative)
+        if not os.path.isfile(manifest_path):
+            raise FileNotFoundError(
+                f"Manifeste Ollama requis absent pour {normalized} : {manifest_path}"
+            )
+        with open(manifest_path, encoding="utf-8") as manifest_file:
+            manifest = json.load(manifest_file)
+        descriptors = [manifest.get("config", {})] + manifest.get("layers", [])
+        for descriptor in descriptors:
+            digest = descriptor.get("digest")
+            if not digest:
+                raise ValueError(f"Digest absent dans le manifeste Ollama de {normalized}")
+            blob_relative = _ollama_blob_relative_path(digest)
+            blob_path = os.path.join(models_source, blob_relative)
+            if not os.path.isfile(blob_path):
+                raise FileNotFoundError(
+                    f"Blob Ollama requis absent pour {normalized} : {blob_path}"
+                )
+            required_files.add(blob_relative)
+            metadata_relative = os.path.join(
+                "metadata", f"sha256-{digest.split(':', 1)[1]}.json"
+            )
+            if os.path.isfile(os.path.join(models_source, metadata_relative)):
+                required_files.add(metadata_relative)
+        required_files.add(manifest_relative)
+    for relative_path in sorted(required_files):
+        source = os.path.join(models_source, relative_path)
+        destination = os.path.join(models_dir, relative_path)
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        shutil.copy2(source, destination)
 
 
 def generate_install_airgap_script(output_dir: str):
@@ -68,10 +139,25 @@ fi
 
 # 3. Chargement des images Docker locales
 echo "--> [3/5] Chargement des images Docker dans le registre local..."
-for img in images/*.tar.gz; do
-    if [ -f "$img" ]; then
-        echo "Chargement de $img..."
-        docker load < "$img"
+expected_images=(
+    "pgvector_pgvector_pg16.tar.gz pgvector/pgvector:pg16"
+    "redis_7-alpine.tar.gz redis:7-alpine"
+    "ragtime-backend_local.tar.gz ragtime-backend:local"
+    "ragtime-arq-worker_local.tar.gz ragtime-arq-worker:local"
+    "ragtime-frontend_local.tar.gz ragtime-frontend:local"
+)
+for entry in "${expected_images[@]}"; do
+    archive="${entry%% *}"
+    image="${entry#* }"
+    if [ ! -f "images/$archive" ]; then
+        echo "ERREUR: Archive Docker attendue absente: images/$archive" >&2
+        exit 1
+    fi
+    echo "Chargement de images/$archive..."
+    docker load -i "images/$archive"
+    if ! docker image inspect "$image" >/dev/null 2>&1; then
+        echo "ERREUR: Image Docker attendue absente: $image" >&2
+        exit 1
     fi
 done
 
@@ -88,10 +174,65 @@ fi
 mkdir -p ~/.ollama/models
 cp -r models/. ~/.ollama/models/
 echo "[OK] Modèles restaurés."
+models_present() {
+    ollama list 2>/dev/null | awk 'NR == 1 && $1 == "NAME" {next} {print $1}' | grep -Fx -- "$1" >/dev/null
+}
+for model in llama3.2:3b nomic-embed-text:latest; do
+    if ! models_present "$model"; then
+        echo "ERREUR: Modèle Ollama requis absent: $model" >&2
+        exit 1
+    fi
+done
 
 # 5. Lancement de la stack Docker Compose sans réseau
 echo "--> [5/5] Démarrage de la stack souveraine hors ligne..."
 docker compose up -d --no-build --pull never
+
+# Vérification finale : healthchecks Compose et /health
+wait_for_health() {
+    local timeout="${AIRGAP_HEALTH_TIMEOUT:-180}"
+    local deadline=$((SECONDS + timeout))
+    local service container_id status ready
+
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        ready=1
+        for service in postgresql redis backend arq-worker frontend; do
+            container_id="$(docker compose ps -q "$service" 2>/dev/null || true)"
+            if [ -z "$container_id" ]; then
+                ready=0
+                break
+            fi
+            status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id" 2>/dev/null || true)"
+            if [ "$status" != "healthy" ] && [ "$status" != "running" ]; then
+                ready=0
+                break
+            fi
+        done
+
+        if [ "$ready" -eq 1 ]; then
+            if ! docker compose exec -T frontend wget -qO- http://127.0.0.1/ >/dev/null 2>&1; then
+                ready=0
+            fi
+            if ! docker compose exec -T arq-worker sh -c 'grep -aq arq /proc/1/cmdline' >/dev/null 2>&1; then
+                ready=0
+            fi
+        fi
+
+        if [ "$ready" -eq 1 ]; then
+            if docker compose exec -T backend python -c 'import json, urllib.request; response = json.load(urllib.request.urlopen("http://localhost:8000/health", timeout=5)); assert response.get("status") == "healthy"' >/dev/null 2>&1; then
+                echo "[OK] Healthchecks Compose, frontend, worker et /health validés."
+                return 0
+            fi
+        fi
+        sleep 5
+    done
+
+    echo "ERREUR: healthchecks Compose ou /health non valides après ${timeout}s." >&2
+    docker compose ps >&2 || true
+    return 1
+}
+
+wait_for_health
 
 echo ""
 echo "================================================================================"
@@ -180,7 +321,7 @@ def main():
             raise FileNotFoundError(
                 f"Modèles Ollama requis absents ou dossier vide : {models_source}"
             )
-        shutil.copytree(models_source, models_dir, dirs_exist_ok=True)
+        copy_required_ollama_models(models_source, models_dir)
 
     for root, _, files in os.walk(models_dir):
         for filename in files:

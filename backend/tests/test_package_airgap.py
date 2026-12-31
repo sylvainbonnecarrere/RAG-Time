@@ -1,11 +1,24 @@
 """Tests du fail-closed du manifeste air-gap."""
 
 import importlib.util
+import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 SCRIPT_PATH = Path(__file__).parents[2] / "scripts" / "package_airgap.py"
+
+bash_required = pytest.mark.skipif(
+    os.name == "nt" and not os.environ.get("RAGTIME_BASH"),
+    reason="Sous Windows, définir RAGTIME_BASH vers WSL2/Git Bash",
+)
+
+
+def _bash_command() -> list[str]:
+    return [os.environ.get("RAGTIME_BASH", "bash")]
 
 
 def _load_module():
@@ -32,11 +45,12 @@ def _run_dry_run(tmp_path: Path, monkeypatch) -> None:
     module.main()
 
 
+@bash_required
 def test_missing_manifest_fails_closed(tmp_path: Path):
     script = _generate_installer(tmp_path)
 
     result = subprocess.run(
-        ["bash", str(script)],
+        _bash_command() + [str(script)],
         cwd=tmp_path,
         check=False,
         capture_output=True,
@@ -48,12 +62,13 @@ def test_missing_manifest_fails_closed(tmp_path: Path):
     assert "docker" not in result.stdout + result.stderr
 
 
+@bash_required
 def test_corrupted_manifest_fails_closed(tmp_path: Path):
     script = _generate_installer(tmp_path)
     (tmp_path / "manifest.sha256").write_text(f"{'0' * 64}  missing.txt\n", encoding="utf-8")
 
     result = subprocess.run(
-        ["bash", str(script)],
+        _bash_command() + [str(script)],
         cwd=tmp_path,
         check=False,
         capture_output=True,
@@ -101,13 +116,21 @@ def test_installer_requires_env_and_disables_build_and_pull(tmp_path: Path, monk
 
     assert 'if [ ! -f ".env" ]' in installer
     assert "docker compose up -d --no-build --pull never" in installer
+    assert "expected_images" in installer
+    assert "docker image inspect" in installer
+    assert "ollama list" in installer
+    assert "grep -Fx" in installer
+    assert "wait_for_health" in installer
+    assert "frontend wget" in installer
+    assert "grep -aq arq" in installer
 
 
+@bash_required
 def test_missing_env_fails_before_docker(tmp_path: Path, monkeypatch):
     _run_dry_run(tmp_path, monkeypatch)
 
     result = subprocess.run(
-        ["bash", str(tmp_path / "install_airgap.sh")],
+        _bash_command() + [str(tmp_path / "install_airgap.sh")],
         cwd=tmp_path,
         check=False,
         capture_output=True,
@@ -117,3 +140,183 @@ def test_missing_env_fails_before_docker(tmp_path: Path, monkeypatch):
     assert result.returncode == 1
     assert ".env requis" in result.stderr
     assert "Chargement de" not in result.stdout
+
+
+def _make_ollama_store(root: Path) -> None:
+    models = [
+        ("manifests/registry.ollama.ai/library/llama3.2/3b", "1" * 64, "2" * 64),
+        ("manifests/registry.ollama.ai/library/nomic-embed-text/latest", "3" * 64, "4" * 64),
+        ("manifests/registry.ollama.ai/library/ministral-3/8b", "5" * 64, "6" * 64),
+    ]
+    for relative_manifest, config_digest, layer_digest in models:
+        manifest_path = root / relative_manifest
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_path.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 2,
+                    "config": {"digest": f"sha256:{config_digest}"},
+                    "layers": [
+                        {
+                            "mediaType": "application/vnd.ollama.image.model",
+                            "digest": f"sha256:{layer_digest}",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        for digest in (config_digest, layer_digest):
+            blob = root / "blobs" / f"sha256-{digest}"
+            blob.parent.mkdir(parents=True, exist_ok=True)
+            blob.write_bytes(digest.encode("ascii"))
+        metadata = root / "metadata" / f"sha256-{layer_digest}.json"
+        metadata.parent.mkdir(parents=True, exist_ok=True)
+        metadata.write_text("{}", encoding="utf-8")
+
+
+def test_ollama_allowlist_copies_only_required_model_files(tmp_path: Path):
+    module = _load_module()
+    source = tmp_path / "source"
+    destination = tmp_path / "destination"
+    _make_ollama_store(source)
+
+    module.copy_required_ollama_models(str(source), str(destination))
+
+    expected = {
+        "manifests/registry.ollama.ai/library/llama3.2/3b",
+        "manifests/registry.ollama.ai/library/nomic-embed-text/latest",
+        f"blobs/sha256-{'1' * 64}",
+        f"blobs/sha256-{'2' * 64}",
+        f"blobs/sha256-{'3' * 64}",
+        f"blobs/sha256-{'4' * 64}",
+        f"metadata/sha256-{'2' * 64}.json",
+        f"metadata/sha256-{'4' * 64}.json",
+    }
+    actual = {
+        path.relative_to(destination).as_posix()
+        for path in destination.rglob("*")
+        if path.is_file()
+    }
+    assert actual == expected
+
+
+def test_ollama_allowlist_fails_before_copy_when_required_blob_is_missing(tmp_path: Path):
+    module = _load_module()
+    source = tmp_path / "source"
+    destination = tmp_path / "destination"
+    _make_ollama_store(source)
+    (source / "blobs" / f"sha256-{'4' * 64}").unlink()
+
+    with pytest.raises(FileNotFoundError, match="nomic-embed-text:latest"):
+        module.copy_required_ollama_models(str(source), str(destination))
+
+    assert not destination.exists() or not any(destination.rglob("*"))
+
+
+FAKE_DOCKER = r"""#!/usr/bin/env bash
+if [ "$1" = "compose" ] && [ "$2" = "up" ]; then
+  exit 0
+fi
+if [ "$1" = "compose" ] && [ "$2" = "ps" ] && [ "$3" = "-q" ]; then
+  if [ "$FAKE_HEALTH_MODE" = "timeout" ] && [ "$4" = "frontend" ]; then
+    exit 0
+  fi
+  printf 'cid-%s\n' "$4"
+  exit 0
+fi
+if [ "$1" = "inspect" ]; then
+  cid="${@: -1}"
+  service="${cid#cid-}"
+  case "$service" in
+    postgresql|redis)
+      printf 'healthy\n'
+      ;;
+    backend)
+      if [ "$FAKE_HEALTH_MODE" = "unhealthy" ]; then
+        printf 'unhealthy\n'
+      else
+        printf 'healthy\n'
+      fi
+      ;;
+    *)
+      printf 'running\n'
+      ;;
+  esac
+  exit 0
+fi
+if [ "$1" = "compose" ] && [ "$2" = "exec" ]; then
+  [ "$FAKE_HEALTH_MODE" = "healthy" ]
+  exit $?
+fi
+if [ "$1" = "compose" ] && [ "$2" = "ps" ]; then
+  exit 0
+fi
+exit 0
+"""
+
+FAKE_OLLAMA = r"""#!/usr/bin/env bash
+if [ "$1" = "list" ]; then
+  printf 'llama3.2:3b\nnomic-embed-text:latest\n'
+fi
+exit 0
+"""
+
+
+def _run_installer_with_fake_docker(
+    tmp_path: Path, monkeypatch, mode: str, ollama_script: str = FAKE_OLLAMA
+):
+    _run_dry_run(tmp_path, monkeypatch)
+    (tmp_path / ".env").write_text("", encoding="utf-8")
+    fake_bin = tmp_path / "fake-bin"
+    fake_bin.mkdir()
+    executables = {
+        "docker": FAKE_DOCKER,
+        "ollama": ollama_script,
+        "sleep": "#!/usr/bin/env bash\nexit 0\n",
+    }
+    for name, content in executables.items():
+        executable = fake_bin / name
+        executable.write_text(content, encoding="utf-8")
+        executable.chmod(0o755)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("PATH", f"{fake_bin}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("FAKE_HEALTH_MODE", mode)
+    monkeypatch.setenv("AIRGAP_HEALTH_TIMEOUT", "1")
+    return subprocess.run(
+        _bash_command() + [str(tmp_path / "install_airgap.sh")],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+
+
+@bash_required
+def test_installer_healthcheck_healthy(tmp_path: Path, monkeypatch):
+    result = _run_installer_with_fake_docker(tmp_path, monkeypatch, "healthy")
+    assert result.returncode == 0
+    assert "DÉPLOIEMENT AIR-GAP EFFECTUÉ AVEC SUCCÈS" in result.stdout
+
+
+@bash_required
+@pytest.mark.parametrize("mode", ["unhealthy", "timeout", "degraded"])
+def test_installer_healthcheck_fail_closed(tmp_path: Path, monkeypatch, mode: str):
+    result = _run_installer_with_fake_docker(tmp_path, monkeypatch, mode)
+    assert result.returncode != 0
+    assert "healthchecks Compose ou /health non valides" in result.stderr
+    assert "DÉPLOIEMENT AIR-GAP EFFECTUÉ AVEC SUCCÈS" not in result.stdout
+
+
+@bash_required
+def test_installer_rejects_similar_model_names(tmp_path: Path, monkeypatch):
+    near_match = FAKE_OLLAMA.replace("llama3.2:3b", "llama3.2:3b-extra").replace(
+        "nomic-embed-text:latest", "nomic-embed-text:latest-extra"
+    )
+    result = _run_installer_with_fake_docker(tmp_path, monkeypatch, "healthy", near_match)
+    assert result.returncode != 0
+    assert "Modèle Ollama requis absent" in result.stderr
+    assert "Démarrage de la stack" not in result.stdout
