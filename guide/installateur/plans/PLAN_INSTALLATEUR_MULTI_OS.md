@@ -108,12 +108,14 @@ Le CLI couvre le diagnostic et l’installation :
 | Phase | Objectif | Livrable de sortie |
 |---|---|---|
 | P0 — Cadrage | Appliquer les décisions Tech Lead et valider le RACI | Plan validé et responsabilités uniques |
-| P1 — Diagnostic | Sonde multi-OS en lecture seule avec tests isolés | Rapport JSON + tests unitaires |
-| P0 — Réseau, secrets et air-gap | Corriger exposition, secrets, fail-open et bundle incomplet | Corrections P0/P1 avec tests de sécurité |
+| P0 — Durcissement air-gap | **INST-08** — Manifest fail-closed, images complètes et digests. **Planifiée immédiatement après INST-00 et avant INST-03/INST-07** | Bundle air-gap validé et sécurisé |
+| P0 — Diagnostic | Sonde multi-OS en lecture seule avec tests isolés | Rapport JSON + tests unitaires |
+| P0 — Réseau, secrets | Corriger exposition, secrets, fail-open | Corrections P0 avec tests de sécurité |
 | P1 — Installateur | Commandes check/install et adaptateurs OS | CLI idempotent et codes de sortie documentés |
 | P1 — Ressources et Ollama | Profils CPU/GPU et chemin Ollama natif | Modèle de ressources validé |
 | P1 — CI | Tests multi-OS avec marqueurs Windows | Matrice CI et tests portables |
-| P2 — Validation | Documentation, handovers et validation one-click | Preuves d’installation et relais final |
+| P2 — Documentation | **Mise à jour à chaque US** — Guides et handovers | Documentation consolidée (INST-06 comme consolidation finale uniquement) |
+| P2 — Validation | Validation one-click finale | Preuves d’installation et relais final |
 
 ## 8. Stratégie de tests
 
@@ -125,6 +127,8 @@ Le CLI couvre le diagnostic et l’installation :
 6. Validation `docker compose config` pour chaque profil.
 7. Tests air-gap : manifeste absent ou corrompu, images incomplètes, installation hors ligne et digests.
 8. Réutilisation des TNR existants et nouveau numérotage validé par le Tech Lead.
+9. Tests fonctionnels de non-régression sur les parcours tenant/domaine, upload/chunk et chat.
+10. Livrable de recommandations et propositions en fin de chaque US, avec mise à jour de la documentation concernée.
 
 ## 9. Gouvernance et RACI par livrable
 
@@ -147,6 +151,7 @@ Le CLI couvre le diagnostic et l’installation :
 
 - les réserves bloquantes du Tech Lead sont traitées dans le cadrage ;
 - le RACI est unique par livrable ;
-- les US detallées incluent criticité, impacts, fichiers/comportements et tests ;
+- les US détaillées incluent criticité, impacts, fichiers/comportements, tests et recommandations en fin d’US ;
+- la documentation est mise à jour à chaque US et consolidée dans INST-06 ;
 - l’enregistrement Studio n’est pas présenté comme déjà réalisé ;
 - aucun code applicatif n’est modifié par le seul cadrage.
