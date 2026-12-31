@@ -10,12 +10,12 @@ echo "==========================================================================
 
 # 1. Vérification de l'intégrité SHA-256
 echo "--> [1/4] Vérification cryptographique des archives..."
-if [ -f "manifest.sha256" ]; then
-    sha256sum -c manifest.sha256
-    echo "[OK] Intégrité de l'ensemble des paquets validée."
-else
-    echo "[ATTENTION] Fichier manifest.sha256 absent. Poursuite sans vérification d'empreinte."
+if [ ! -f "manifest.sha256" ]; then
+    echo "ERREUR: Fichier manifest.sha256 absent." >&2
+    exit 1
 fi
+sha256sum -c manifest.sha256
+echo "[OK] Intégrité de l'ensemble des paquets validée."
 
 # 2. Chargement des images Docker locales
 echo "--> [2/4] Chargement des images Docker dans le registre local..."
