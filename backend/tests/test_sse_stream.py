@@ -324,3 +324,26 @@ async def test_invalid_tenant_uuid_in_header_us_qa_02():
         res = await client.post("/api/v1/chat/stream", json=payload, headers=headers)
 
         assert res.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_same_tenant_id_in_header_and_payload_empty_domain_us_qa_03():
+    transport = ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        tenant_id = await create_test_tenant(client)
+        payload = {
+            "query": "Quel est le ratio CET1 exigé par la réglementation ?",
+            "tenant_id": tenant_id,
+        }
+        headers = {"X-Tenant-ID": tenant_id}
+
+        res = await client.post("/api/v1/chat/stream", json=payload, headers=headers)
+
+        assert res.status_code == 200
+        assert "text/event-stream" in res.headers["content-type"]
+        events = parse_sse_events(res.text)
+        assert len(events) >= 2
+        assert events[0]["event"] == "message.started"
+        assert "message_id" in events[0]["data"]
+        assert events[1]["event"] == "message.failed"
+        assert events[1]["data"]["error_code"] == "ERR_EMPTY_DOMAIN"
