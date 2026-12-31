@@ -15,20 +15,6 @@ jobs:
     name: Backend Tests & Fast-Mock Ollama
     runs-on: ubuntu-latest
     services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_USER: ragtime
-          POSTGRES_PASSWORD: ragtime_local_db_secret_pass
-          POSTGRES_DB: ragtime_db
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ragtime -d ragtime_db"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 5
-
       redis:
         image: redis:7-alpine
         ports:
@@ -54,17 +40,60 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
 
-      - name: Initialize PostgreSQL pgvector schema
+      - name: Start PostgreSQL with generated credentials
         run: |
-          PGPASSWORD=ragtime_local_db_secret_pass psql -h localhost -U ragtime -d ragtime_db -f docker/postgres/init.sql
+          set -euo pipefail
+          bootstrap_password="$(openssl rand -hex 32)"
+          application_password="$(openssl rand -hex 32)"
+          {
+            echo "POSTGRES_PASSWORD=${bootstrap_password}"
+            echo "RAGTIME_DB_PASSWORD=${application_password}"
+            echo "BOOTSTRAP_DATABASE_URL=postgresql+asyncpg://ragtime:${bootstrap_password}@localhost:5432/ragtime_db"
+            echo "DATABASE_URL=postgresql+asyncpg://ragtime_login:${application_password}@localhost:5432/ragtime_db"
+          } >> "$GITHUB_ENV"
+
+          docker run -d --name ragtime-phase2a-postgres \
+            -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=ragtime \
+            -e POSTGRES_PASSWORD="$bootstrap_password" \
+            -e RAGTIME_DB_PASSWORD="$application_password" \
+            -e POSTGRES_DB=ragtime_db \
+            -v "$GITHUB_WORKSPACE/docker/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro" \
+            -v "$GITHUB_WORKSPACE/docker/postgres/99-provision-login.sh:/docker-entrypoint-initdb.d/99-provision-login.sh:ro" \
+            pgvector/pgvector:pg16
+
+          for i in {1..60}; do
+            if docker exec ragtime-phase2a-postgres pg_isready -U ragtime -d ragtime_db >/dev/null 2>&1; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "PostgreSQL CI n'a pas démarré" >&2
+          exit 1
+
+      - name: Apply migrations with bootstrap role
+        env:
+          RAGTIME_ENV: testing
+        run: python -m alembic upgrade head
+
+      - name: Reapply PostgreSQL role hardening
+        env:
+          RAGTIME_ENV: testing
+        run: python scripts/setup_app_role.py
 
       - name: Run Pytest Suite with Coverage (Deterministic Ollama Mock)
         env:
-          DATABASE_URL: postgresql+asyncpg://ragtime:ragtime_local_db_secret_pass@localhost:5432/ragtime_db
+          RAGTIME_ENV: testing
+          RAGTIME_BASH: /bin/bash
           REDIS_URL: redis://localhost:6379/0
           OLLAMA_BASE_URL: http://mock-ollama:11434
         run: |
           pytest backend/tests/ -v --cov=backend/app --cov-report=term-missing --cov-report=xml:coverage.xml
+
+      - name: Validate application login role
+        env:
+          RAGTIME_ENV: testing
+        run: pytest -q backend/tests_app_login/test_phase2a_login_role.py
 
       - name: Upload Coverage Artifact
         uses: actions/upload-artifact@v4
@@ -90,3 +119,6 @@ jobs:
 
       - name: Run Frontend Tests
         run: npm run test:in-app
+
+      - name: Run FetchApiClient unit tests
+        run: npx --yes vitest@3.2.4 --globals run src/__tests__/fetchApiClient.test.ts

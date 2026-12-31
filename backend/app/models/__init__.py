@@ -21,11 +21,14 @@ from app.models.chat import (
 from app.models.chunks import ChunkMetadata, DocumentChunk, DocumentChunkRead
 from app.models.documents import Document, DocumentRead, DocumentVersion, DocumentVersionRead
 from app.models.presets import RagPreset, RagPresetCreate, RagPresetRead, RagPresetUpdate
+from app.models.security import AppUser, Conversation, TenantMembership
 from app.models.tenants import Tenant, TenantCreate, TenantRead, TenantUpdate
 
 __all__ = [
+    "AppUser",
     "ChunkMetadata",
     "ChunkMetadataDTO",
+    "Conversation",
     "Document",
     "DocumentChunk",
     "DocumentChunkRead",
@@ -53,6 +56,7 @@ __all__ = [
     "StructuredErrorDTO",
     "Tenant",
     "TenantCreate",
+    "TenantMembership",
     "TenantRead",
     "TenantUpdate",
 ]

@@ -5,19 +5,19 @@ Vérifie la gestion des presets nommés, le commutateur par défaut et la double
 
 import uuid
 
-import httpx
 import pytest
 from app.core.database import get_tenant_session
 from app.main import app
 from httpx import ASGITransport
 from sqlalchemy import text
+from tests.auth_utils import authenticated_client, select_tenant
 
 
 @pytest.mark.asyncio
 async def test_presets_api_lifecycle_and_set_default():
     """Valide la création, la permutation par défaut et les contraintes TNR-28."""
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         # 1. Créer un tenant de test
         t_res = await client.post(
             "/api/v1/tenants",
@@ -29,6 +29,7 @@ async def test_presets_api_lifecycle_and_set_default():
         )
         assert t_res.status_code == 201
         tenant_id = t_res.json()["id"]
+        await select_tenant(client, tenant_id)
 
         # 2. Créer un preset valide
         preset_payload = {
@@ -65,7 +66,7 @@ async def test_tnr_18_preset_frozen_via_api():
     Un domaine avec document_chunks alimenté rejette la modification in-place avec HTTP 409 Conflict.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         # 1. Créer un tenant
         t_res = await client.post(
             "/api/v1/tenants",
@@ -77,6 +78,7 @@ async def test_tnr_18_preset_frozen_via_api():
         )
         assert t_res.status_code == 201
         tenant_id = t_res.json()["id"]
+        await select_tenant(client, tenant_id)
 
         # Récupérer les presets existants
         presets_res = await client.get(f"/api/v1/tenants/{tenant_id}/presets")

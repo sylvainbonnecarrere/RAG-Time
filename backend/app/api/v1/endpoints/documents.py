@@ -9,6 +9,7 @@ import os
 import uuid
 from datetime import UTC, datetime
 
+from app.api.deps import authorize_path_tenant
 from app.core.anti_ssrf import assert_url_safe
 from app.core.database import get_tenant_session
 from app.core.worker import IngestionQueueService
@@ -28,10 +29,14 @@ from app.models.documents import (
     TokenHistogramDTO,
 )
 from app.models.presets import RagPreset
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy import delete, select
 
-router = APIRouter(prefix="/tenants/{tenant_id}/documents", tags=["Documents & Ingestion"])
+router = APIRouter(
+    prefix="/tenants/{tenant_id}/documents",
+    tags=["Documents & Ingestion"],
+    dependencies=[Depends(authorize_path_tenant)],
+)
 
 # Extensions et formats autorisés
 ALLOWED_EXTENSIONS = {".pdf", ".md", ".markdown", ".txt", ".sql"}

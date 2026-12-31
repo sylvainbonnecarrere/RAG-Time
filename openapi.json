@@ -30,7 +30,7 @@
           "Authentification"
         ],
         "summary": "Login",
-        "description": "Authentifie l'utilisateur via Argon2id et dépose le jeton JWT dans un cookie HTTP-Only.\nRègle absolue TNR-13 : Aucun jeton d'accès n'est exposé dans le corps JSON de réponse.",
+        "description": "Authentifie l'utilisateur et dérive le tenant de ses memberships actives.",
         "operationId": "login_api_v1_auth_login_post",
         "requestBody": {
           "content": {
@@ -72,7 +72,6 @@
           "Authentification"
         ],
         "summary": "Logout",
-        "description": "Révoque la session active en purgeant le cookie HTTP-Only (TNR-13).",
         "operationId": "logout_api_v1_auth_logout_post",
         "responses": {
           "200": {
@@ -94,7 +93,6 @@
           "Authentification"
         ],
         "summary": "Get Me",
-        "description": "Restitue l'identité et les privilèges de la session courante issue du cookie sécurisé.",
         "operationId": "get_me_api_v1_auth_me_get",
         "responses": {
           "200": {
@@ -116,7 +114,6 @@
           "Chat & Streaming SSE"
         ],
         "summary": "Flux SSE rattaché à une conversation existante (US-BACK-09)",
-        "description": "Flux SSE spécialisé rattaché à une conversation identifiée.",
         "operationId": "stream_conversation_chat_api_v1_chat_conversations__conversation_id__stream_post",
         "parameters": [
           {
@@ -186,7 +183,6 @@
           "Chat & Streaming SSE"
         ],
         "summary": "Flux SSE Conversationnel Standard (US-BACK-09)",
-        "description": "Consomme une requête de chat et retourne un flux continu Server-Sent Events (SSE) :\n1. message.started\n2. retrieval.started\n3. retrieval.completed\n4. sources.available (citations normées et statuts thermiques)\n5. generation.started\n6. generation.delta (tokens LLM successifs)\n7. message.completed (métriques réelles MLOps)\nou message.failed si domaine vierge (TNR-09) ou incident.",
         "operationId": "stream_chat_api_v1_chat_stream_post",
         "parameters": [
           {
@@ -845,7 +841,6 @@
           "Tenants"
         ],
         "summary": "List Tenants",
-        "description": "Récupère l'intégralité des espaces de travail / tenants disponibles.",
         "operationId": "list_tenants_api_v1_tenants_get",
         "responses": {
           "200": {
@@ -869,7 +864,6 @@
           "Tenants"
         ],
         "summary": "Create Tenant",
-        "description": "Crée un nouvel espace de travail / tenant et initialise automatiquement\nles 3 presets types d'usine sous son contexte RLS propre.",
         "operationId": "create_tenant_api_v1_tenants_post",
         "requestBody": {
           "content": {
@@ -911,7 +905,6 @@
           "Tenants"
         ],
         "summary": "Get Tenant",
-        "description": "Récupère les détails d'un tenant spécifique par son identifiant unique.",
         "operationId": "get_tenant_api_v1_tenants__tenant_id__get",
         "parameters": [
           {
@@ -953,7 +946,6 @@
           "Tenants"
         ],
         "summary": "Update Tenant",
-        "description": "Met à jour les paramètres généraux d'un espace de travail.",
         "operationId": "update_tenant_api_v1_tenants__tenant_id__put",
         "parameters": [
           {
@@ -1005,7 +997,6 @@
           "Tenants"
         ],
         "summary": "Delete Tenant",
-        "description": "Supprime un espace de travail en cascade.\nRègle bloquante TNR-08 : Rejette la suppression s'il ne reste qu'un seul domaine (fail-safe 1 domaine min).",
         "operationId": "delete_tenant_api_v1_tenants__tenant_id__delete",
         "parameters": [
           {
@@ -1840,10 +1831,17 @@
             "description": "Requête de l'utilisateur"
           },
           "tenant_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Tenant Id",
-            "description": "UUID du domaine souverain actif"
+            "description": "Sélecteur optionnel parmi les memberships du principal"
           },
           "conversation_id": {
             "anyOf": [
@@ -1874,8 +1872,7 @@
         },
         "type": "object",
         "required": [
-          "query",
-          "tenant_id"
+          "query"
         ],
         "title": "ChatStreamRequest",
         "description": "Payload de requête pour le streaming conversationnel SSE."
@@ -2535,7 +2532,7 @@
               }
             ],
             "title": "Tenant Id",
-            "description": "Identifiant de tenant optionnel"
+            "description": "Sélecteur optionnel parmi les memberships validées"
           }
         },
         "type": "object",
