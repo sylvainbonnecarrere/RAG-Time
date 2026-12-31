@@ -93,6 +93,10 @@ async def process_document_ingestion(
         chunk_size = preset.chunk_size if preset else 512
         chunk_overlap = preset.chunk_overlap if preset else 64
         prefix_titles = preset.prefix_section_title if preset else True
+        document_name = await session.scalar(
+            select(Document.name).where(Document.id == doc_uuid, Document.tenant_id == ten_uuid)
+        )
+        document_name = document_name or "Document"
 
         # Étape 3 : Chunking multi-stratégies
         raw_chunks = chunker.chunk(
@@ -124,6 +128,7 @@ async def process_document_ingestion(
                 token_count=rc.token_count,
                 embedding=emb,
                 chunk_metadata={
+                    "document_name": document_name,
                     "char_start": rc.char_start,
                     "char_end": rc.char_end,
                     "clean_duration_ms": clean_duration_ms,
