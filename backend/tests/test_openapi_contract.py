@@ -10,10 +10,10 @@ Vérifie :
 import json
 from pathlib import Path
 
-import httpx
 import pytest
 from app.main import app, generate_openapi_schema, normalize_openapi_for_contract_diff
 from httpx import ASGITransport
+from tests.auth_utils import authenticated_client
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OPENAPI_FILE = REPO_ROOT / "openapi.json"
@@ -160,7 +160,7 @@ def test_openapi_normalization_still_detects_breaking_contract_changes_tnr_01() 
 async def test_openapi_http_endpoint_returns_official_schema() -> None:
     """Vérifie que GET /openapi.json exposé par FastAPI est conforme au fichier exporté."""
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         res = await client.get("/openapi.json")
         assert res.status_code == 200
         assert "application/json" in res.headers["content-type"]

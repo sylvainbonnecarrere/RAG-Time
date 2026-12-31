@@ -1,6 +1,6 @@
 import asyncio
-import sys
 import os
+import sys
 from logging.config import fileConfig
 
 from sqlalchemy import pool
@@ -13,13 +13,19 @@ from alembic import context
 # Ajouter backend au python path pour l'import de app
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "backend")))
 
+import app.models  # noqa: F401  # Enregistre tous les modèles SQLModel
 from app.core.config import settings
-import app.models  # Enregistre tous les modèles SQLModel
 
 config = context.config
 
-# Surcharge dynamique de l'URL de connexion depuis les settings Pydantic
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# Les migrations utilisent exclusivement le rôle bootstrap. En mode test uniquement,
+# l'URL de base de test historique est acceptée pour préserver les bancs d'essai.
+migration_url = settings.BOOTSTRAP_DATABASE_URL
+if not migration_url:
+    if settings.RAGTIME_ENV.lower() not in {"test", "testing"}:
+        raise RuntimeError("BOOTSTRAP_DATABASE_URL est requis pour les migrations")
+    migration_url = settings.DATABASE_URL
+config.set_main_option("sqlalchemy.url", migration_url)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

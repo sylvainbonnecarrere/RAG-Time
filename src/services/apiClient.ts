@@ -698,9 +698,9 @@ export class MemoryApiClient implements ApiClientPort {
       name: 'Sylvain B. (Tech Lead)',
       tenant_id: this.activeTenantId || 't-000-general-rag',
       roles: ['owner', 'admin'],
-      token: 'jwt-ragtime-2026-secure-session-token',
     };
-    return { user, token: user.token! };
+    // Le mode mémoire simule un cookie HTTP-Only, sans JWT dans le navigateur.
+    return { user, token: '' };
   }
 
   async logout(): Promise<void> {
@@ -1551,14 +1551,9 @@ Les fragments textuels ont été découpés en blocs de 512 tokens et projetés 
 export class FetchApiClient implements ApiClientPort {
   private baseUrl: string;
   private activeTenantId: UUID | null = null;
-  private token: string | null = null;
 
   constructor(baseUrl: string = '/api/v1') {
     this.baseUrl = baseUrl.replace(/\/$/, '');
-  }
-
-  setToken(token: string) {
-    this.token = token;
   }
 
   switchTenant(tenantId: UUID): void {
@@ -1576,9 +1571,6 @@ export class FetchApiClient implements ApiClientPort {
     }
     if (this.activeTenantId) {
       headers['X-Tenant-ID'] = this.activeTenantId;
-    }
-    if (this.token) {
-      headers['Authorization'] = `Bearer ${this.token}`;
     }
     return headers;
   }
@@ -1651,7 +1643,6 @@ export class FetchApiClient implements ApiClientPort {
       credentials: 'include',
       headers: this.getHeaders(true),
     });
-    this.token = null;
     if (!res.ok) {
       throw new Error(await this.parseErrorMessage(res, 'Échec de déconnexion'));
     }

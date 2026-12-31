@@ -106,7 +106,7 @@ Copiez le fichier de gabarit vers le fichier actif :
 ```powershell
 Copy-Item .env.example .env
 ```
-*Le fichier `.env` contient les mots de passe et configurations de connexion par défaut adaptés au développement local.*
+*Les valeurs de `.env.example` sont des gabarits, pas des secrets de production. `setup.ps1` génère des secrets cryptographiques indépendants : `POSTGRES_PASSWORD` pour le bootstrap et `RAGTIME_DB_PASSWORD` pour le login applicatif. Les migrations utilisent `BOOTSTRAP_DATABASE_URL`, réservé au rôle bootstrap ; les services backend/worker utilisent uniquement `DATABASE_URL` avec `ragtime_login`.*
 
 ### 5.2 Démarrage des Conteneurs d'Infrastructure
 Démarrez PostgreSQL 16 (avec extension `pgvector`) et Redis 7 :

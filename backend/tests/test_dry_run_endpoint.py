@@ -17,6 +17,7 @@ from app.models.chunks import DocumentChunk
 from app.models.documents import Document
 from httpx import ASGITransport
 from sqlalchemy import func, select
+from tests.auth_utils import authenticated_client, select_tenant
 
 
 async def create_test_tenant(client: httpx.AsyncClient) -> str:
@@ -32,7 +33,9 @@ async def create_test_tenant(client: httpx.AsyncClient) -> str:
     }
     res = await client.post("/api/v1/tenants", json=payload)
     assert res.status_code == 201
-    return res.json()["id"]
+    tenant_id = res.json()["id"]
+    await select_tenant(client, tenant_id)
+    return tenant_id
 
 
 @pytest.mark.asyncio
@@ -44,7 +47,7 @@ async def test_dry_run_simulation_success():
     - Rendu des 3 premiers fragments dans preview_chunks
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
 
         sample_text = (
@@ -103,7 +106,7 @@ async def test_dry_run_isolation_tnr_29():
     'documents' ni dans 'document_chunks'.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
         tenant_uuid = uuid.UUID(tenant_id)
 
@@ -158,7 +161,7 @@ async def test_dry_run_isolation_tnr_29():
 async def test_dry_run_rejects_overlap_violation_tnr_28():
     """Vérifie le rejet HTTP 400 si l'overlap dépasse chunk_size / 2."""
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
         payload = {
             "text": "Texte d'essai",

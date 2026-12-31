@@ -14,6 +14,7 @@ import httpx
 import pytest
 from app.main import app
 from httpx import ASGITransport
+from tests.auth_utils import authenticated_client, select_tenant
 
 
 async def create_test_tenant(client: httpx.AsyncClient) -> str:
@@ -29,7 +30,9 @@ async def create_test_tenant(client: httpx.AsyncClient) -> str:
     }
     res = await client.post("/api/v1/tenants", json=payload)
     assert res.status_code == 201
-    return res.json()["id"]
+    tenant_id = res.json()["id"]
+    await select_tenant(client, tenant_id)
+    return tenant_id
 
 
 @pytest.mark.asyncio
@@ -41,7 +44,7 @@ async def test_upload_document_success_accepted_202():
     - Document versionné en v1 et statut pending
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
 
         content = b"# Document d'Architecture\n\nCe document decrit l'infrastructure souveraine."
@@ -89,7 +92,7 @@ async def test_upload_homonymous_increments_version_tnr_03():
     une version v+1 sans écraser la version antérieure.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
 
         content_v1 = b"Contenu initial version 1"
@@ -134,7 +137,7 @@ async def test_upload_homonymous_increments_version_tnr_03():
 async def test_upload_rejects_unauthorized_extension():
     """Vérifie le rejet HTTP 400 des extensions interdites (.exe, .sh, etc.)."""
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
         content = b"#!/bin/bash\necho Malicious"
         res = await client.post(
@@ -149,7 +152,7 @@ async def test_upload_rejects_unauthorized_extension():
 async def test_upload_rejects_sha256_checksum_mismatch():
     """Vérifie le rejet si le hash fourni par le client diffère du calcul serveur."""
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
         content = b"Contenu verifie"
         fake_hash = "0" * 64
@@ -188,7 +191,7 @@ async def test_upload_pdf_extracts_readable_text_via_fitz_us_back_13(monkeypatch
     doc_pdf.close()
 
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
         res = await client.post(
             f"/api/v1/tenants/{tenant_id}/documents/upload",
@@ -210,7 +213,7 @@ async def test_upload_corrupted_pdf_returns_422_us_back_13():
     US-BACK-13 : Vérifie le rejet HTTP 422 explicite si le fichier PDF est illisible ou vide.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
         corrupt_pdf = b"%PDF-1.4\n%%corrupted-binary-stream"
         res = await client.post(
@@ -241,7 +244,7 @@ async def test_arq_worker_process_document_ingestion_persists_cleaning_stats(mon
     monkeypatch.setattr(OllamaEmbeddingAdapter, "embed_batch", fake_embed_batch)
 
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
         content = b"# Note Worker\n\nContenu valide pour test ARQ complet."
         res = await client.post(

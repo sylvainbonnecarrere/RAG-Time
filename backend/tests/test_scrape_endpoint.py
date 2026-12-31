@@ -12,6 +12,7 @@ import httpx
 import pytest
 from app.main import app
 from httpx import ASGITransport
+from tests.auth_utils import authenticated_client, select_tenant
 
 
 async def create_test_tenant(client: httpx.AsyncClient) -> str:
@@ -27,14 +28,16 @@ async def create_test_tenant(client: httpx.AsyncClient) -> str:
     }
     res = await client.post("/api/v1/tenants", json=payload)
     assert res.status_code == 201
-    return res.json()["id"]
+    tenant_id = res.json()["id"]
+    await select_tenant(client, tenant_id)
+    return tenant_id
 
 
 @pytest.mark.asyncio
 async def test_scrape_endpoint_success_on_safe_url():
     """Vérifie l'enrôlement ARQ lors d'une URL externe sécurisée."""
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
         payload = {
             "url": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000006419288",
@@ -83,7 +86,7 @@ async def test_scrape_endpoint_blocks_ssrf_attacks(
     doit être interceptée et rejetée avec HTTP 400.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
         res = await client.post(
             f"/api/v1/tenants/{tenant_id}/documents/scrape",

@@ -20,8 +20,10 @@ BEGIN
     IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'ragtime_app') THEN
         CREATE ROLE ragtime_app WITH NOLOGIN NOSUPERUSER NOBYPASSRLS;
     END IF;
-END
+END;
 $$;
+ALTER ROLE ragtime_app WITH NOLOGIN NOSUPERUSER NOBYPASSRLS;
+ALTER ROLE ragtime_app PASSWORD NULL;
 GRANT ALL PRIVILEGES ON DATABASE ragtime_db TO ragtime_app;
 GRANT ALL ON SCHEMA public TO ragtime_app;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO ragtime_app;
@@ -38,6 +40,35 @@ CREATE TABLE IF NOT EXISTS tenants (
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- 3.b Tables de sécurité : lues avant SET ROLE avec autorisation applicative explicite.
+-- Aucun grant direct au rôle tenant ragtime_app, y compris après les GRANT globaux.
+CREATE TABLE IF NOT EXISTS app_users (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username VARCHAR(255) NOT NULL UNIQUE,
+    hashed_password VARCHAR(255) NOT NULL,
+    role VARCHAR(32) NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS tenant_memberships (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_membership_user_tenant UNIQUE (user_id, tenant_id)
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    owner_user_id UUID NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 );
 
 -- 4. Table des Presets RAG (Immuabilité TNR-05 & TNR-18, Multi-Stratégies)
@@ -223,3 +254,7 @@ EXECUTE FUNCTION fn_freeze_preset_on_ingested_docs();
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ragtime_app;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ragtime_app;
 GRANT ragtime_app TO ragtime;
+-- Les grants généraux ci-dessus ne doivent jamais exposer les tables de principals.
+REVOKE ALL ON app_users FROM ragtime_app;
+REVOKE ALL ON tenant_memberships FROM ragtime_app;
+REVOKE ALL ON conversations FROM ragtime_app;
