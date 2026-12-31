@@ -1,5 +1,6 @@
 """Tests du fail-closed du manifeste air-gap."""
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -142,13 +143,21 @@ def test_missing_env_fails_before_docker(tmp_path: Path, monkeypatch):
     assert "Chargement de" not in result.stdout
 
 
-def _make_ollama_store(root: Path) -> None:
+def _make_ollama_store(root: Path) -> dict[str, dict[str, str]]:
     models = [
-        ("manifests/registry.ollama.ai/library/llama3.2/3b", "1" * 64, "2" * 64),
-        ("manifests/registry.ollama.ai/library/nomic-embed-text/latest", "3" * 64, "4" * 64),
-        ("manifests/registry.ollama.ai/library/ministral-3/8b", "5" * 64, "6" * 64),
+        ("llama3.2:3b", "manifests/registry.ollama.ai/library/llama3.2/3b"),
+        (
+            "nomic-embed-text:latest",
+            "manifests/registry.ollama.ai/library/nomic-embed-text/latest",
+        ),
+        ("ministral-3:8b", "manifests/registry.ollama.ai/library/ministral-3/8b"),
     ]
-    for relative_manifest, config_digest, layer_digest in models:
+    digests = {}
+    for model, relative_manifest in models:
+        config_content = f"config:{model}".encode()
+        layer_content = f"layer:{model}".encode()
+        config_digest = hashlib.sha256(config_content).hexdigest()
+        layer_digest = hashlib.sha256(layer_content).hexdigest()
         manifest_path = root / relative_manifest
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         manifest_path.write_text(
@@ -166,33 +175,36 @@ def _make_ollama_store(root: Path) -> None:
             ),
             encoding="utf-8",
         )
-        for digest in (config_digest, layer_digest):
+        for digest, content in (
+            (config_digest, config_content),
+            (layer_digest, layer_content),
+        ):
             blob = root / "blobs" / f"sha256-{digest}"
             blob.parent.mkdir(parents=True, exist_ok=True)
-            blob.write_bytes(digest.encode("ascii"))
+            blob.write_bytes(content)
         metadata = root / "metadata" / f"sha256-{layer_digest}.json"
         metadata.parent.mkdir(parents=True, exist_ok=True)
         metadata.write_text("{}", encoding="utf-8")
+        digests[model] = {"config": config_digest, "layer": layer_digest}
+    return digests
 
 
 def test_ollama_allowlist_copies_only_required_model_files(tmp_path: Path):
     module = _load_module()
     source = tmp_path / "source"
     destination = tmp_path / "destination"
-    _make_ollama_store(source)
+    digests = _make_ollama_store(source)
 
     module.copy_required_ollama_models(str(source), str(destination))
 
     expected = {
         "manifests/registry.ollama.ai/library/llama3.2/3b",
         "manifests/registry.ollama.ai/library/nomic-embed-text/latest",
-        f"blobs/sha256-{'1' * 64}",
-        f"blobs/sha256-{'2' * 64}",
-        f"blobs/sha256-{'3' * 64}",
-        f"blobs/sha256-{'4' * 64}",
-        f"metadata/sha256-{'2' * 64}.json",
-        f"metadata/sha256-{'4' * 64}.json",
     }
+    for model in ("llama3.2:3b", "nomic-embed-text:latest"):
+        for kind in ("config", "layer"):
+            expected.add(f"blobs/sha256-{digests[model][kind]}")
+        expected.add(f"metadata/sha256-{digests[model]['layer']}.json")
     actual = {
         path.relative_to(destination).as_posix()
         for path in destination.rglob("*")
@@ -205,10 +217,24 @@ def test_ollama_allowlist_fails_before_copy_when_required_blob_is_missing(tmp_pa
     module = _load_module()
     source = tmp_path / "source"
     destination = tmp_path / "destination"
-    _make_ollama_store(source)
-    (source / "blobs" / f"sha256-{'4' * 64}").unlink()
+    digests = _make_ollama_store(source)
+    (source / "blobs" / f"sha256-{digests['nomic-embed-text:latest']['layer']}").unlink()
 
     with pytest.raises(FileNotFoundError, match="nomic-embed-text:latest"):
+        module.copy_required_ollama_models(str(source), str(destination))
+
+    assert not destination.exists() or not any(destination.rglob("*"))
+
+
+def test_ollama_allowlist_rejects_blob_with_mismatched_digest(tmp_path: Path):
+    module = _load_module()
+    source = tmp_path / "source"
+    destination = tmp_path / "destination"
+    digests = _make_ollama_store(source)
+    blob = source / "blobs" / f"sha256-{digests['nomic-embed-text:latest']['layer']}"
+    blob.write_bytes(b"corrupted")
+
+    with pytest.raises(ValueError, match="Blob Ollama corrompu"):
         module.copy_required_ollama_models(str(source), str(destination))
 
     assert not destination.exists() or not any(destination.rglob("*"))
@@ -263,11 +289,36 @@ exit 0
 """
 
 
+VALID_ENV = "OLLAMA_BASE_URL=http://host.docker.internal:11434\n"
+
+
+def _copy_env_example(bundle: Path) -> None:
+    (bundle / ".env").write_bytes((bundle / ".env.example").read_bytes())
+
+
+def _remove_required_bundle_blob(bundle: Path) -> None:
+    blob = next((bundle / "models" / "blobs").iterdir())
+    relative_path = blob.relative_to(bundle).as_posix()
+    blob.unlink()
+    manifest = bundle / "manifest.sha256"
+    lines = manifest.read_text(encoding="utf-8").splitlines()
+    remaining = [line for line in lines if not line.endswith(f"  {relative_path}")]
+    assert len(remaining) == len(lines) - 1
+    manifest.write_text("\n".join(remaining) + "\n", encoding="utf-8")
+
+
 def _run_installer_with_fake_docker(
-    tmp_path: Path, monkeypatch, mode: str, ollama_script: str = FAKE_OLLAMA
+    tmp_path: Path,
+    monkeypatch,
+    mode: str,
+    ollama_script: str = FAKE_OLLAMA,
+    mutate_bundle=None,
 ):
     _run_dry_run(tmp_path, monkeypatch)
-    (tmp_path / ".env").write_text("", encoding="utf-8")
+    if mutate_bundle is not None:
+        mutate_bundle(tmp_path)
+    if not (tmp_path / ".env").exists():
+        (tmp_path / ".env").write_text(VALID_ENV, encoding="utf-8")
     fake_bin = tmp_path / "fake-bin"
     fake_bin.mkdir()
     executables = {
@@ -285,6 +336,7 @@ def _run_installer_with_fake_docker(
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("FAKE_HEALTH_MODE", mode)
     monkeypatch.setenv("AIRGAP_HEALTH_TIMEOUT", "1")
+    monkeypatch.delenv("OLLAMA_BASE_URL", raising=False)
     return subprocess.run(
         _bash_command() + [str(tmp_path / "install_airgap.sh")],
         cwd=tmp_path,
@@ -300,6 +352,7 @@ def test_installer_healthcheck_healthy(tmp_path: Path, monkeypatch):
     result = _run_installer_with_fake_docker(tmp_path, monkeypatch, "healthy")
     assert result.returncode == 0
     assert "DÉPLOIEMENT AIR-GAP EFFECTUÉ AVEC SUCCÈS" in result.stdout
+    assert (tmp_path / ".env").read_text(encoding="utf-8") == VALID_ENV
 
 
 @bash_required
@@ -320,6 +373,41 @@ def test_installer_rejects_similar_model_names(tmp_path: Path, monkeypatch):
     assert result.returncode != 0
     assert "Modèle Ollama requis absent" in result.stderr
     assert "Démarrage de la stack" not in result.stdout
+
+
+@bash_required
+def test_installer_rejects_incomplete_bundle_with_installed_models(
+    tmp_path: Path, monkeypatch
+):
+    result = _run_installer_with_fake_docker(
+        tmp_path,
+        monkeypatch,
+        "healthy",
+        mutate_bundle=_remove_required_bundle_blob,
+    )
+
+    assert result.returncode != 0
+    assert "Blob Ollama requis absent du bundle" in result.stderr
+    assert "Démarrage de la stack" not in result.stdout
+
+
+@bash_required
+def test_installer_rejects_copied_env_example_before_docker(
+    tmp_path: Path, monkeypatch
+):
+    result = _run_installer_with_fake_docker(
+        tmp_path,
+        monkeypatch,
+        "healthy",
+        mutate_bundle=_copy_env_example,
+    )
+
+    assert result.returncode != 0
+    assert "OLLAMA_BASE_URL" in result.stderr
+    assert "host.docker.internal" in result.stderr
+    assert "Chargement de" not in result.stdout
+    assert "Démarrage de la stack" not in result.stdout
+    assert (tmp_path / ".env").read_bytes() == (tmp_path / ".env.example").read_bytes()
 
 
 def test_packaging_rejects_non_empty_output_dir(tmp_path: Path, monkeypatch):

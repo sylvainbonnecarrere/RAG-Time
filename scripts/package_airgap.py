@@ -95,9 +95,14 @@ def copy_required_ollama_models(models_source: str, models_dir: str) -> None:
                 raise FileNotFoundError(
                     f"Blob Ollama requis absent pour {normalized} : {blob_path}"
                 )
+            expected_digest = digest.split(":", 1)[1]
+            if compute_sha256(blob_path) != expected_digest:
+                raise ValueError(
+                    f"Blob Ollama corrompu pour {normalized} : {blob_path}"
+                )
             required_files.add(blob_relative)
             metadata_relative = os.path.join(
-                "metadata", f"sha256-{digest.split(':', 1)[1]}.json"
+                "metadata", f"sha256-{expected_digest}.json"
             )
             if os.path.isfile(os.path.join(models_source, metadata_relative)):
                 required_files.add(metadata_relative)
@@ -107,6 +112,39 @@ def copy_required_ollama_models(models_source: str, models_dir: str) -> None:
         destination = os.path.join(models_dir, relative_path)
         os.makedirs(os.path.dirname(destination), exist_ok=True)
         shutil.copy2(source, destination)
+
+
+def _write_mock_ollama_store(models_dir: str) -> None:
+    for model in OLLAMA_MODELS:
+        normalized = _normalize_ollama_model(model)
+        config_content = f"MOCK OLLAMA CONFIG: {normalized}\n".encode()
+        layer_content = f"MOCK OLLAMA MODEL: {normalized}\n".encode()
+        descriptors = []
+        for media_type, content in (
+            ("application/vnd.ollama.image.config.v1+json", config_content),
+            ("application/vnd.ollama.image.model.v1+json", layer_content),
+        ):
+            digest = hashlib.sha256(content).hexdigest()
+            blob_path = os.path.join(models_dir, "blobs", f"sha256-{digest}")
+            os.makedirs(os.path.dirname(blob_path), exist_ok=True)
+            with open(blob_path, "wb") as blob_file:
+                blob_file.write(content)
+            descriptors.append(
+                {"mediaType": media_type, "digest": f"sha256:{digest}"}
+            )
+        manifest_path = os.path.join(
+            models_dir, _model_manifest_relative_path(model)
+        )
+        os.makedirs(os.path.dirname(manifest_path), exist_ok=True)
+        with open(manifest_path, "w", encoding="utf-8") as manifest_file:
+            json.dump(
+                {
+                    "schemaVersion": 2,
+                    "config": descriptors[0],
+                    "layers": [descriptors[1]],
+                },
+                manifest_file,
+            )
 
 
 def generate_install_airgap_script(output_dir: str):
@@ -136,6 +174,37 @@ if [ ! -f ".env" ]; then
     echo "ERREUR: Fichier .env requis. Copiez .env.example et définissez vos secrets." >&2
     exit 1
 fi
+ollama_base_url="${OLLAMA_BASE_URL-}"
+if [ -z "${OLLAMA_BASE_URL+x}" ]; then
+    ollama_base_url="$(
+        awk '
+            /^[[:space:]]*(export[[:space:]]+)?OLLAMA_BASE_URL[[:space:]]*=/ {
+                value = $0
+                sub(/^[^=]*=/, "", value)
+                sub(/[[:space:]]+#.*$/, "", value)
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+                found = 1
+            }
+            END {
+                if (found) {
+                    print value
+                }
+            }
+        ' .env
+    )"
+fi
+case "$ollama_base_url" in
+    *localhost*|*127.0.0.1*|*::1*|*0.0.0.0*)
+        echo "ERREUR: OLLAMA_BASE_URL pointe vers un loopback ; utilisez http://host.docker.internal:11434 pour Ollama natif." >&2
+        exit 1
+        ;;
+    "")
+        echo "[OK] OLLAMA_BASE_URL non défini : défaut Compose host.docker.internal utilisé."
+        ;;
+    *)
+        echo "[OK] OLLAMA_BASE_URL explicite conservé, sans réécriture."
+        ;;
+esac
 
 # 3. Chargement des images Docker locales
 echo "--> [3/5] Chargement des images Docker dans le registre local..."
@@ -171,6 +240,44 @@ if [ -z "$(find models -type f -print -quit)" ]; then
     echo "ERREUR: Dossier models vide." >&2
     exit 1
 fi
+manifest_contains() {
+    awk -v path="$1" '
+        {
+            entry = $0
+            sub(/^[^[:space:]]+[[:space:]]+/, "", entry)
+            sub(/\r$/, "", entry)
+            if (entry == path) {
+                found = 1
+            }
+        }
+        END {
+            exit(found ? 0 : 1)
+        }
+    ' manifest.sha256
+}
+required_model_manifests=(
+    "models/manifests/registry.ollama.ai/library/llama3.2/3b"
+    "models/manifests/registry.ollama.ai/library/nomic-embed-text/latest"
+)
+for manifest in "${required_model_manifests[@]}"; do
+    if [ ! -f "$manifest" ] || ! manifest_contains "$manifest"; then
+        echo "ERREUR: Manifeste Ollama requis absent du bundle: $manifest" >&2
+        exit 1
+    fi
+    digest_count=0
+    while IFS= read -r digest; do
+        digest_count=$((digest_count + 1))
+        blob="models/blobs/sha256-${digest#sha256:}"
+        if [ ! -f "$blob" ] || ! manifest_contains "$blob"; then
+            echo "ERREUR: Blob Ollama requis absent du bundle: $blob" >&2
+            exit 1
+        fi
+    done < <(grep -oE 'sha256:[0-9a-f]{64}' "$manifest" | sort -u)
+    if [ "$digest_count" -eq 0 ]; then
+        echo "ERREUR: Manifeste Ollama sans blob requis: $manifest" >&2
+        exit 1
+    fi
+done
 mkdir -p ~/.ollama/models
 cp -r models/. ~/.ollama/models/
 echo "[OK] Modèles restaurés."
@@ -313,10 +420,7 @@ def main():
         manifest_entries.append(f"{sha}  {rel}")
 
     if args.dry_run:
-        for model in OLLAMA_MODELS:
-            model_name = model.replace("/", "_").replace(":", "_")
-            with open(os.path.join(models_dir, f"{model_name}.gguf"), "w", encoding="utf-8") as f:
-                f.write(f"MOCK OLLAMA MODEL: {model}\n")
+        _write_mock_ollama_store(models_dir)
     else:
         models_source = os.path.expanduser("~/.ollama/models")
         if not os.path.isdir(models_source) or not _directory_has_files(models_source):
