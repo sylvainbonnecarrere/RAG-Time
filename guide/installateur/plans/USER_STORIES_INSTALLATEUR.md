@@ -117,3 +117,5 @@
 - **Critères d’acceptation :** fail-closed sur manifeste et images, bundle complet avec digests et preuve d’installation hors ligne.
 - **Dépendances :** US-INST-00 ; doit être terminée avant US-INST-03 et US-INST-07.
 - **Livrable :** recommandations et propositions sur le durcissement air-gap et les améliorations des bundles.
+- **Implémentation réalisée :** bundle complet avec images backend/worker/frontend, modèles Ollama, `init.sql`, manifeste SHA-256 trié et installation sans build ni pull ; `.env` et modèles sont obligatoires.
+- **Recommandations restantes :** épingler les digests des images, valider les secrets non par défaut avec INST-02 et produire une preuve d’installation hors ligne réelle sur la matrice cible avec INST-07.

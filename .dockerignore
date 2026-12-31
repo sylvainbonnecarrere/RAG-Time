@@ -1,0 +1,10 @@
+.git
+.github
+node_modules
+artifacts
+dist
+build
+coverage
+**/__pycache__
+**/*.pyc
+.env*

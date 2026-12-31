@@ -18,7 +18,7 @@ ALTER SYSTEM SET maintenance_work_mem = '256MB';
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'ragtime_app') THEN
-        CREATE ROLE ragtime_app WITH LOGIN PASSWORD 'ragtime_local_db_secret_pass' NOSUPERUSER NOBYPASSRLS;
+        CREATE ROLE ragtime_app WITH NOLOGIN NOSUPERUSER NOBYPASSRLS;
     END IF;
 END
 $$;
@@ -116,9 +116,9 @@ CREATE INDEX IF NOT EXISTS idx_documents_tenant_id ON documents(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_presets_tenant_id ON rag_presets(tenant_id);
 
 -- Index Vectoriel HNSW avec métrique Cosine
-CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw 
-ON document_chunks 
-USING hnsw (embedding vector_cosine_ops) 
+CREATE INDEX IF NOT EXISTS idx_chunks_embedding_hnsw
+ON document_chunks
+USING hnsw (embedding vector_cosine_ops)
 WITH (m = 16, ef_construction = 64);
 
 -- Index GIN pour métadonnées JSONB et recherche textuelle
@@ -143,7 +143,7 @@ CREATE TABLE IF NOT EXISTS query_logs (
 
 -- 10. Insertion des Domaines Par Défaut (Seeds)
 INSERT INTO tenants (id, name, slug, category, description, system_prompt)
-VALUES 
+VALUES
     ('11111111-1111-1111-1111-111111111111', 'Finance & Fiscalité', 'finance-fiscalite', 'finance', 'Analyse des rapports annuels, règles comptables IFRS et fiscalité souveraine.', 'Tu es un expert fiscal et financier souverain. Réponds uniquement à partir des sources citées.'),
     ('22222222-2222-2222-2222-222222222222', 'Défense & Stratégie', 'defense-strategie', 'defense', 'Conformité OIV, doctrines opérationnelles et spécifications matérielles sensibles.', 'Tu es un analyste de défense et de renseignement. Rigueur absolue et zéro hallucination.'),
     ('33333333-3333-3333-3333-333333333333', 'Santé & Médical', 'sante-medical', 'sante', 'Essais cliniques, posologies, conformité ANSM et dossiers patients anonymisés.', 'Tu es un assistant médical d extraction de connaissances. Fais preuve de prudence et cite précisément les pages.')
@@ -223,5 +223,3 @@ EXECUTE FUNCTION fn_freeze_preset_on_ingested_docs();
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO ragtime_app;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO ragtime_app;
 GRANT ragtime_app TO ragtime;
-
-
