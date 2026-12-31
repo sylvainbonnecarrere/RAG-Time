@@ -12,7 +12,7 @@ SHA_FILE="${BACKUP_FILE}.sha256"
 mkdir -p "$BACKUP_DIR"
 
 echo "--> Démarrage du backup PostgreSQL pgvector..."
-PGPASSWORD="${POSTGRES_PASSWORD:-ragtime_local_db_secret_pass}" \
+PGPASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD doit être défini}" \
 pg_dump -h "${POSTGRES_HOST:-localhost}" \
         -p "${POSTGRES_PORT:-5432}" \
         -U "${POSTGRES_USER:-ragtime}" \

@@ -21,6 +21,7 @@ from app.main import app
 from app.models.chunks import DocumentChunk
 from app.models.documents import Document, DocumentVersion
 from httpx import ASGITransport
+from tests.auth_utils import authenticated_client, select_tenant
 
 
 async def create_test_tenant(client: httpx.AsyncClient) -> str:
@@ -36,7 +37,9 @@ async def create_test_tenant(client: httpx.AsyncClient) -> str:
     }
     res = await client.post("/api/v1/tenants", json=payload)
     assert res.status_code == 201
-    return res.json()["id"]
+    tenant_id = res.json()["id"]
+    await select_tenant(client, tenant_id)
+    return tenant_id
 
 
 @pytest.mark.asyncio
@@ -46,7 +49,7 @@ async def test_factory_presets_initialization():
     les 3 presets types d'usine avec 'Équilibré et standard' actif par défaut.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
 
         res = await client.get(f"/api/v1/tenants/{tenant_id}/presets")
@@ -77,7 +80,7 @@ async def test_create_custom_named_preset_free_naming():
     libre personnalisé et des seuils cosinus calibrés.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
 
         payload = {
@@ -112,7 +115,7 @@ async def test_set_default_preset_atomic_switch():
     via PUT /set-default et via l'alias POST /activate.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
 
         # Récupérer la liste initiale
@@ -154,7 +157,7 @@ async def test_create_preset_version_v1_tnr_05():
     avec préservation du parent pour l'intégrité de l'espace vectoriel.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
         headers = {"X-Tenant-ID": tenant_id}
 
@@ -199,7 +202,7 @@ async def test_delete_preset_guards():
     - Suppression réussie des presets inactifs (HTTP 204)
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
         headers = {"X-Tenant-ID": tenant_id}
 
@@ -232,9 +235,10 @@ async def test_flat_presets_rls_context_required_and_isolated():
     et bloque toute lecture cross-tenant par RLS.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_a = await create_test_tenant(client)
         tenant_b = await create_test_tenant(client)
+        await select_tenant(client, tenant_a)
 
         presets_a = (await client.get(f"/api/v1/tenants/{tenant_a}/presets")).json()
         preset_a_id = presets_a[0]["id"]
@@ -244,6 +248,7 @@ async def test_flat_presets_rls_context_required_and_isolated():
         assert no_ctx_res.status_code == 400
 
         # 2. Avec X-Tenant-ID du Tenant B -> 404 (invisible via RLS)
+        await select_tenant(client, tenant_b)
         cross_ctx_res = await client.get(
             f"/api/v1/presets/{preset_a_id}",
             headers={"X-Tenant-ID": tenant_b},
@@ -258,7 +263,7 @@ async def test_reset_factory_presets():
     Autorisé sur domaine vierge, rejeté (HTTP 409) sur domaine avec chunks.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id_str = await create_test_tenant(client)
         tenant_uuid = uuid.UUID(tenant_id_str)
 
@@ -322,7 +327,7 @@ async def test_tnr_28_chunk_overlap_validation():
     est strictement appliqué par l'API REST.
     """
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         tenant_id = await create_test_tenant(client)
 
         invalid_payload = {

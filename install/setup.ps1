@@ -248,21 +248,43 @@ if (-not (Test-Path $EnvFile) -or $ForceEnv) {
     if (Test-Path $EnvExample) {
         Copy-Item -Path $EnvExample -Destination $EnvFile -Force
         
-        # Génération d'un secret cryptographique aléatoire de 32 octets (64 car. hexadécimaux)
-        $RandomBytes = New-Object byte[] 32
-        $Rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-        $Rng.GetBytes($RandomBytes)
-        $NewSecret = ($RandomBytes | ForEach-Object { $_.ToString("x2") }) -join ""
-        
+        # Génération de secrets cryptographiques indépendants de 32 octets chacun.
+        $secrets = @{}
+        foreach ($name in @("SECRET_KEY", "POSTGRES_PASSWORD", "RAGTIME_DB_PASSWORD")) {
+            $RandomBytes = New-Object byte[] 32
+            $Rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+            $Rng.GetBytes($RandomBytes)
+            $secrets[$name] = ($RandomBytes | ForEach-Object { $_.ToString("x2") }) -join ""
+            $Rng.Dispose()
+        }
+
         $EnvContent = Get-Content -Path $EnvFile -Raw
-        $EnvContent = $EnvContent -replace "ragtime-change-me-in-production-secure-token-2026", $NewSecret
+        $EnvContent = $EnvContent -replace '(?m)^SECRET_KEY=[^\r\n]*', "SECRET_KEY=$($secrets['SECRET_KEY'])"
+        $EnvContent = $EnvContent -replace '(?m)^POSTGRES_PASSWORD=[^\r\n]*', "POSTGRES_PASSWORD=$($secrets['POSTGRES_PASSWORD'])"
+        $EnvContent = $EnvContent -replace '(?m)^RAGTIME_DB_PASSWORD=[^\r\n]*', "RAGTIME_DB_PASSWORD=$($secrets['RAGTIME_DB_PASSWORD'])"
+        $DatabaseUrlBuilder = [System.UriBuilder]::new('postgresql+asyncpg', 'localhost', 5432, 'ragtime_db')
+        $DatabaseUrlBuilder.UserName = 'ragtime_login'
+        $DatabaseUrlBuilder.Password = $secrets['RAGTIME_DB_PASSWORD']
+        $DatabaseUrl = $DatabaseUrlBuilder.Uri.AbsoluteUri
+        $EnvContent = $EnvContent -replace '(?m)^DATABASE_URL=[^\r\n]*', "DATABASE_URL=$DatabaseUrl"
+        $BootstrapUrlBuilder = [System.UriBuilder]::new('postgresql+asyncpg', 'localhost', 5432, 'ragtime_db')
+        $BootstrapUrlBuilder.UserName = 'ragtime'
+        $BootstrapUrlBuilder.Password = $secrets['POSTGRES_PASSWORD']
+        $BootstrapUrl = $BootstrapUrlBuilder.Uri.AbsoluteUri
+        $EnvContent = $EnvContent -replace '(?m)^BOOTSTRAP_DATABASE_URL=[^\r\n]*', "BOOTSTRAP_DATABASE_URL=$BootstrapUrl"
         Set-Content -Path $EnvFile -Value $EnvContent -Encoding UTF8
-        Write-Success "Fichier .env initialisé avec une SECRET_KEY sécurisée unique."
+        Write-Success "Fichier .env initialisé avec des secrets cryptographiques uniques."
     } else {
         Write-ErrorMsg "Fichier .env.example introuvable à la racine du projet."
     }
 } else {
     Write-Success "Fichier .env déjà existant (conservé, utiliser -ForceEnv pour réinitialiser)."
+    if (-not (Select-String -Path $EnvFile -Pattern '^RAGTIME_DB_PASSWORD=' -Quiet)) {
+        Write-WarningMsg "Le .env existant ne contient pas RAGTIME_DB_PASSWORD. Ajoutez un secret applicatif distinct avant docker compose."
+    }
+    if (-not (Select-String -Path $EnvFile -Pattern '^BOOTSTRAP_DATABASE_URL=' -Quiet)) {
+        Write-WarningMsg ".env existant sans BOOTSTRAP_DATABASE_URL : configurer l'URL bootstrap réservée aux migrations."
+    }
 }
 
 # Étape B : Téléchargement des modèles Ollama requis

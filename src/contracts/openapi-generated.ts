@@ -32,8 +32,7 @@ export interface paths {
         put?: never;
         /**
          * Login
-         * @description Authentifie l'utilisateur via Argon2id et dépose le jeton JWT dans un cookie HTTP-Only.
-         *     Règle absolue TNR-13 : Aucun jeton d'accès n'est exposé dans le corps JSON de réponse.
+         * @description Authentifie l'utilisateur et dérive le tenant de ses memberships actives.
          */
         post: operations["login_api_v1_auth_login_post"];
         delete?: never;
@@ -51,10 +50,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Logout
-         * @description Révoque la session active en purgeant le cookie HTTP-Only (TNR-13).
-         */
+        /** Logout */
         post: operations["logout_api_v1_auth_logout_post"];
         delete?: never;
         options?: never;
@@ -69,10 +65,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get Me
-         * @description Restitue l'identité et les privilèges de la session courante issue du cookie sécurisé.
-         */
+        /** Get Me */
         get: operations["get_me_api_v1_auth_me_get"];
         put?: never;
         post?: never;
@@ -91,10 +84,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Flux SSE rattaché à une conversation existante (US-BACK-09)
-         * @description Flux SSE spécialisé rattaché à une conversation identifiée.
-         */
+        /** Flux SSE rattaché à une conversation existante (US-BACK-09) */
         post: operations["stream_conversation_chat_api_v1_chat_conversations__conversation_id__stream_post"];
         delete?: never;
         options?: never;
@@ -111,18 +101,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Flux SSE Conversationnel Standard (US-BACK-09)
-         * @description Consomme une requête de chat et retourne un flux continu Server-Sent Events (SSE) :
-         *     1. message.started
-         *     2. retrieval.started
-         *     3. retrieval.completed
-         *     4. sources.available (citations normées et statuts thermiques)
-         *     5. generation.started
-         *     6. generation.delta (tokens LLM successifs)
-         *     7. message.completed (métriques réelles MLOps)
-         *     ou message.failed si domaine vierge (TNR-09) ou incident.
-         */
+        /** Flux SSE Conversationnel Standard (US-BACK-09) */
         post: operations["stream_chat_api_v1_chat_stream_post"];
         delete?: never;
         options?: never;
@@ -225,17 +204,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List Tenants
-         * @description Récupère l'intégralité des espaces de travail / tenants disponibles.
-         */
+        /** List Tenants */
         get: operations["list_tenants_api_v1_tenants_get"];
         put?: never;
-        /**
-         * Create Tenant
-         * @description Crée un nouvel espace de travail / tenant et initialise automatiquement
-         *     les 3 presets types d'usine sous son contexte RLS propre.
-         */
+        /** Create Tenant */
         post: operations["create_tenant_api_v1_tenants_post"];
         delete?: never;
         options?: never;
@@ -250,22 +222,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Get Tenant
-         * @description Récupère les détails d'un tenant spécifique par son identifiant unique.
-         */
+        /** Get Tenant */
         get: operations["get_tenant_api_v1_tenants__tenant_id__get"];
-        /**
-         * Update Tenant
-         * @description Met à jour les paramètres généraux d'un espace de travail.
-         */
+        /** Update Tenant */
         put: operations["update_tenant_api_v1_tenants__tenant_id__put"];
         post?: never;
-        /**
-         * Delete Tenant
-         * @description Supprime un espace de travail en cascade.
-         *     Règle bloquante TNR-08 : Rejette la suppression s'il ne reste qu'un seul domaine (fail-safe 1 domaine min).
-         */
+        /** Delete Tenant */
         delete: operations["delete_tenant_api_v1_tenants__tenant_id__delete"];
         options?: never;
         head?: never;
@@ -559,10 +521,9 @@ export interface components {
             query: string;
             /**
              * Tenant Id
-             * Format: uuid
-             * @description UUID du domaine souverain actif
+             * @description Sélecteur optionnel parmi les memberships du principal
              */
-            tenant_id: string;
+            tenant_id?: string | null;
             /**
              * Conversation Id
              * @description Identifiant de conversation (créé si omis)
@@ -898,7 +859,7 @@ export interface components {
             password: string;
             /**
              * Tenant Id
-             * @description Identifiant de tenant optionnel
+             * @description Sélecteur optionnel parmi les memberships validées
              */
             tenant_id?: string | null;
         };

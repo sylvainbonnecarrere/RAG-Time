@@ -7,6 +7,12 @@ Garantit l'immutabilité scellée (TNR-18), la révision v+1 (TNR-05) et les inv
 import uuid
 from typing import Annotated
 
+from app.api.deps import (
+    authorize_flat_tenant,
+    authorize_path_tenant,
+    authorize_tenant,
+    get_current_principal,
+)
 from app.core.database import get_tenant_session
 from app.models.presets import (
     RagPreset,
@@ -16,13 +22,22 @@ from app.models.presets import (
     RagPresetVersionCreate,
 )
 from app.services.preset_service import default_preset_service
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from app.services.principal_service import Principal
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 
 # Routeur pour les routes hiérarchiques sous /tenants/{tenant_id}/presets
-router = APIRouter(prefix="/tenants/{tenant_id}/presets", tags=["Presets RAG (Hiérarchique)"])
+router = APIRouter(
+    prefix="/tenants/{tenant_id}/presets",
+    tags=["Presets RAG (Hiérarchique)"],
+    dependencies=[Depends(authorize_path_tenant)],
+)
 
 # Routeur complémentaire pour les routes directes sous /presets (compatibilité apiClient.ts)
-flat_router = APIRouter(prefix="/presets", tags=["Presets RAG (Direct)"])
+flat_router = APIRouter(
+    prefix="/presets",
+    tags=["Presets RAG (Direct)"],
+    dependencies=[Depends(authorize_flat_tenant)],
+)
 
 
 # ============================================================================
@@ -138,9 +153,13 @@ async def get_active_preset_flat(resolved_tenant: ResolvedTenantDep) -> RagPrese
 @flat_router.post("", response_model=RagPresetRead, status_code=status.HTTP_201_CREATED, summary="Créer un preset")
 async def create_preset_flat(
     preset_in: RagPresetCreate,
+    request: Request,
+    principal: Principal = Depends(get_current_principal),
     x_tenant_id: Annotated[str | None, Header(alias="X-Tenant-ID")] = None,
     tenant_id: Annotated[uuid.UUID | None, Query()] = None,
 ) -> RagPreset:
+    if preset_in.tenant_id is not None:
+        await authorize_tenant(request, principal, preset_in.tenant_id)
     resolved_tenant = _resolve_tenant_for_preset(x_tenant_id, preset_in.tenant_id or tenant_id)
     async with get_tenant_session(resolved_tenant) as session:
         return await default_preset_service.create_preset(session, resolved_tenant, preset_in)

@@ -28,7 +28,7 @@ fi
 
 # 2. Restauration via pg_restore
 echo "--> [2/3] Restauration des tables et chunks vectoriels..."
-PGPASSWORD="${POSTGRES_PASSWORD:-ragtime_local_db_secret_pass}" \
+PGPASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD doit être défini}" \
 pg_restore -h "${POSTGRES_HOST:-localhost}" \
            -p "${POSTGRES_PORT:-5432}" \
            -U "${POSTGRES_USER:-ragtime}" \
@@ -39,7 +39,7 @@ pg_restore -h "${POSTGRES_HOST:-localhost}" \
 
 # 3. Réindexation HNSW pour garantir la cohérence des distances cosinus
 echo "--> [3/3] Reconstruction et validation des index HNSW pgvector..."
-PGPASSWORD="${POSTGRES_PASSWORD:-ragtime_local_db_secret_pass}" \
+PGPASSWORD="${POSTGRES_PASSWORD:?POSTGRES_PASSWORD doit être défini}" \
 psql -h "${POSTGRES_HOST:-localhost}" \
      -p "${POSTGRES_PORT:-5432}" \
      -U "${POSTGRES_USER:-ragtime}" \

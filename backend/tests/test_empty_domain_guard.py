@@ -9,7 +9,6 @@ Vérifie avant implémentation :
 
 import uuid
 
-import httpx
 import pytest
 from app.core.database import async_session_factory, reset_tenant_context, set_tenant_context
 from app.domain.ports.guardrail import GuardrailAction, GuardrailStatus
@@ -18,6 +17,7 @@ from app.infrastructure.rag.ethical_guardrail import SovereignEthicalGuardrailAd
 from app.infrastructure.rag.ollama_llm import OllamaLLMStreamingAdapter
 from app.main import app
 from httpx import ASGITransport
+from tests.auth_utils import authenticated_client, select_tenant
 
 
 def test_guardrail_pure_empty_domain_contract() -> None:
@@ -95,7 +95,7 @@ async def test_guardrail_rls_isolation_between_tenants_tnr_02_tnr_09() -> None:
     from tests.test_sse_stream import index_test_document_and_chunk
 
     transport = ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+    async with authenticated_client(transport) as client:
         res_a = await client.post(
             "/api/v1/tenants",
             json={
@@ -171,7 +171,7 @@ async def test_sse_empty_domain_never_calls_llm_and_returns_guardrail_status() -
 
     try:
         transport = ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        async with authenticated_client(transport) as client:
             t_res = await client.post(
                 "/api/v1/tenants",
                 json={
@@ -182,6 +182,7 @@ async def test_sse_empty_domain_never_calls_llm_and_returns_guardrail_status() -
             )
             assert t_res.status_code == 201
             tenant_id = t_res.json()["id"]
+            await select_tenant(client, tenant_id)
 
             res = await client.post(
                 "/api/v1/chat/stream",
@@ -239,7 +240,7 @@ async def test_sse_populated_domain_with_zero_grounded_chunks_abstains_without_l
 
     try:
         transport = ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+        async with authenticated_client(transport) as client:
             t_res = await client.post(
                 "/api/v1/tenants",
                 json={
@@ -250,6 +251,7 @@ async def test_sse_populated_domain_with_zero_grounded_chunks_abstains_without_l
             )
             assert t_res.status_code == 201
             tenant_id = t_res.json()["id"]
+            await select_tenant(client, tenant_id)
 
             await index_test_document_and_chunk(uuid.UUID(tenant_id), "Contenu finance interne.")
 
