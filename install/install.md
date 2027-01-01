@@ -1,212 +1,96 @@
-# Guide d'Installation & Déploiement Local — RAGTIME (2026)
+# Guide d’installation locale — RAG-Time
 
-> **Projet :** RAGTIME (« Beat & Pgvector »)  
-> **Classification :** Plateforme RAG Souveraine, On-Premise & Air-Gap Compliant  
-> **Cible de ce Guide :** Poste de Travail Développeur Windows 11 (PowerShell 7+ / WSL2)  
-> **Script Associé :** [`install/setup.ps1`](./setup.ps1)  
-> **Documents de Référence :** `architecture/01-architecture.md`, `guide/plans/PLAN_DEVOPS_QA.md`
+> **Installation one-click : en cours de développement.** Le parcours manuel ci-dessous est la référence pour Windows 11, PowerShell ou WSL2.
+>
+> Pour la configuration complète, les commandes multi-OS et les limites de production, consulter le [README](../README.md#configuration-locale-avec-des-données-réelles).
 
----
+RAG-Time peut exécuter l’ingestion, les embeddings et la génération avec des services locaux. Le téléchargement initial des modèles nécessite une connexion réseau ; l’inférence utilise ensuite Ollama en local.
 
-## 1. Vue d'Ensemble & Philosophie d'Installation
+## Prérequis
 
-La plateforme **RAGTIME** est conçue pour fonctionner de façon 100% autonome et hermétique :
-* **Zéro fuite cloud :** Aucun composant ne dépend d'API SaaS externes (OpenAI, Anthropic ou Cohere).
-* **Inférence locale native :** Exécution du modèle de fondation `llama3.2:3b` et du modèle d'embedding dense 768d `nomic-embed-text` directement sur la machine hôte via **Ollama**.
-* **Persistance relationnelle et vectorielle :** PostgreSQL 16 enrichi de l'extension `pgvector` avec index HNSW, exécuté sous conteneur Docker.
-* **Orchestration asynchrone :** Redis 7 pour la file de tâches d'ingestion lourde pilotée par le worker ARQ.
+- Node.js 20 ou supérieur et npm ;
+- Python 3.12 ou supérieur ;
+- Docker avec le plugin `docker compose` ;
+- Ollama installé et démarré ;
+- les ports `3000`, `8000`, `5432`, `6379` et `11434` disponibles.
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                      POSTE LOCAL WINDOWS 11 DÉVELOPPEUR                 │
-│                                                                         │
-│  [Frontend React / Vite] ────── Port 3000 (UI Développeur)              │
-│            │ (HTTP REST / SSE)                                          │
-│            ▼                                                            │
-│  [Backend FastAPI / Uvicorn] ─ Port 8000 (Gateway API + /metrics)       │
-│      ├───▶ [PostgreSQL 16 + pgvector] ─ Port 5432 (Docker)              │
-│      ├───▶ [Redis 7 + Worker ARQ] ──── Port 6379 (Docker)              │
-│      └───▶ [Ollama Runtime Local] ──── Port 11434 (Windows natif)       │
-│                  ├── nomic-embed-text-v1.5 (768 dimensions)             │
-│                  └── llama3.2:3b (Inférence LLM streamée SSE)           │
-└─────────────────────────────────────────────────────────────────────────┘
-```
+Les besoins en CPU, mémoire et stockage dépendent des modèles et du corpus. Ne pas retenir de configuration matérielle minimale sans mesure sur l’instance cible.
 
----
+## 1. Créer le fichier de configuration
 
-## 2. Matrice des Prérequis Matériels & Logiciels
+À la racine du dépôt :
 
-### 2.1 Prérequis Matériels Recommandés
-| Ressource | Configuration Minimale | Configuration Confort Recommandée |
-|---|---|---|
-| **Système d'Exploitation** | Windows 11 64-bit (Build 22000+) | Windows 11 Pro 64-bit avec WSL2 |
-| **Processeur (CPU)** | 8 cœurs (support instructions AVX2) | 12 à 16 cœurs (Intel Core i7/i9 ou AMD Ryzen 7/9) |
-| **Mémoire Vive (RAM)** | 16 Go DDR4 / DDR5 | 32 Go DDR5 |
-| **Carte Graphique (GPU)** | Inférence CPU fallback possible | NVIDIA RTX 3060 / 4060 / 4070+ (>= 8 Go VRAM CUDA) |
-| **Stockage Disque** | 20 Go disponibles (SSD NVMe) | 50 Go disponibles (SSD NVMe PCIe 4.0) |
-
-### 2.2 Outils Logiciels Requis
-| Outil | Version Minimale | Rôle dans RAGTIME | Commande de Vérification |
-|---|---|---|---|
-| **PowerShell** | 7.0+ (ou Windows PowerShell 5.1) | Exécution du script d'automatisation `setup.ps1` | `$PSVersionTable.PSVersion` |
-| **Node.js** | $\ge 20.10.0$ LTS | Runtime JavaScript / Vite Frontend | `node --version` |
-| **npm / bun** | npm $\ge 10.0$ ou Bun $\ge 1.1$ | Gestionnaire de dépendances frontend | `npm --version` |
-| **Python** | $\ge 3.12.0$ 64-bit | Runtime Backend FastAPI, MLOps & Scripts QA | `python --version` |
-| **Docker Desktop** | $\ge 4.25$ (Moteur Docker $\ge 25.0$) | Conteneurs Postgres pgvector et Redis 7 | `docker --version` |
-| **Ollama Windows** | $\ge 0.4.0$ | Serveur local d'inférence LLM & Embeddings | `ollama --version` |
-
----
-
-## 3. Matrice d'Attribution des Ports Réseau Locaux
-
-Avant de démarrer l'installation, assurez-vous que les ports suivants sont disponibles sur votre machine :
-
-| Port Hôte | Protocole | Service RAGTIME | Usage |
-|---|---|---|---|
-| **3000** | TCP / HTTP | Frontend Vite (React) | Interface web utilisateur |
-| **8000** | TCP / HTTP | Backend FastAPI & Swagger | Endpoints REST, flux SSE & `/metrics` |
-| **5432** | TCP / PostgreSQL | PostgreSQL 16 + pgvector | BDD relationnelle & index vectoriel HNSW |
-| **6379** | TCP / Redis | Redis 7 Server | Broker de messages et queue de jobs ARQ |
-| **11434** | TCP / HTTP | Ollama API Daemon | Inférence LLM locale & génération embeddings |
-| **9090** | TCP / HTTP | Prometheus Scraper (Optionnel) | Monitoring local & métriques MLOps |
-| **9093** | TCP / HTTP | Alertmanager (Optionnel) | Gestion des alertes de dégradation de perf |
-
----
-
-## 4. Démarrage Automatisé en 1-Clic via PowerShell
-
-Le script [`install/setup.ps1`](./setup.ps1) automatise l'intégralité du processus de diagnostic et d'initialisation.
-
-### Étape 1 : Diagnostic Préalable (Mode Lecture Seule)
-Pour vérifier que tous les prérequis sont satisfaits sans modifier votre système :
-```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\install\setup.ps1 -CheckOnly
-```
-
-### Étape 2 : Initialisation Complète
-Pour exécuter l'installation complète (génération `.env`, démarrage des services Docker et téléchargement des modèles LLM) :
-```powershell
-powershell.exe -ExecutionPolicy Bypass -File .\install\setup.ps1
-```
-
-### Options Disponibles sur `setup.ps1` :
-* `-CheckOnly` : Inspecte l'état des dépendances matérielles et logicielles sans apporter aucune modification.
-* `-SkipModels` : Ne télécharge pas les modèles Ollama (utile si vous les possédez déjà ou si votre connexion est restreinte).
-* `-SkipDocker` : N'instancie pas les conteneurs Docker (pour tester uniquement les briques Python/Node locales).
-* `-ForceEnv` : Écrase le fichier `.env` existant avec de nouveaux secrets cryptographiques locaux.
-
----
-
-## 5. Démarrage Manuel Pas-à-Pas (Alternative au Script)
-
-Si vous préférez orchestrer les composants manuellement ou comprendre chaque brique en profondeur, suivez les étapes ci-dessous :
-
-### 5.1 Configuration de l'Environnement
-Copiez le fichier de gabarit vers le fichier actif :
 ```powershell
 Copy-Item .env.example .env
 ```
-*Le fichier `.env` contient les mots de passe et configurations de connexion par défaut adaptés au développement local.*
 
-### 5.2 Démarrage des Conteneurs d'Infrastructure
-Démarrez PostgreSQL 16 (avec extension `pgvector`) et Redis 7 :
+Adapter `.env` en suivant le tableau du [README](../README.md#configuration-locale-avec-des-données-réelles), notamment :
+
+- remplacer `SECRET_KEY` et le mot de passe PostgreSQL par des valeurs locales fortes ;
+- conserver la cohérence entre `POSTGRES_PASSWORD` et `DATABASE_URL` ;
+- utiliser `VITE_API_MODE=real`, `VITE_API_BASE_URL=/api/v1` et `VITE_BACKEND_ORIGIN=http://127.0.0.1:8000` ;
+- renseigner `OLLAMA_BASE_URL=http://127.0.0.1:11434` pour les processus sur l’hôte ;
+- ne définir `RAGTIME_DEMO_PASSWORD` que pour une démo locale explicitement voulue.
+
+Ne pas committer `.env`. La migration initiale suppose actuellement les identifiants `ragtime` et `ragtime_db` ; les adapter dans le code avant de changer ces noms.
+
+Certaines variables du gabarit ne sont pas lues par le cœur applicatif sur cette version. Ne pas considérer `ENFORCE_TENANT_RLS` ou `STRICT_SECURE_COOKIES` comme des contrôles actifs sans modification et test du code.
+
+## 2. Démarrer PostgreSQL et Redis sur le loopback
+
+Le Compose publié sur `main` publie les ports sur toutes les interfaces par défaut. Sous PowerShell, limiter les publications à l’hôte local :
+
 ```powershell
-docker compose up -d postgresql redis
-```
-Vérifiez l'état de santé :
-```powershell
-docker compose ps
+$env:POSTGRES_PORT = "127.0.0.1:5432"
+$env:REDIS_PORT = "127.0.0.1:6379"
+docker compose -f docker-compose.yml up -d postgresql redis
+docker compose -f docker-compose.yml ps
 ```
 
-### 5.3 Initialisation du Runtime Ollama & Téléchargement des Modèles
-Assurez-vous qu'Ollama est démarré en arrière-plan :
+Le script `docker/postgres/init.sql` initialise le schéma et les données de démonstration lors de la première initialisation du volume PostgreSQL. Sur une base existante, vérifier `alembic current` avant d’appliquer les migrations.
+
+`install/setup.ps1` peut servir au diagnostic et à l’initialisation partielle de l’environnement. Il ne lance pas à lui seul la pile complète et ne constitue pas une installation one-click validée.
+
+## 3. Préparer Ollama
+
 ```powershell
-# Vérifier la disponibilité de l'API
-curl http://localhost:11434/api/tags
-```
-Téléchargez les deux modèles requis par l'architecture souveraine :
-```powershell
-# 1. Modèle d'Embedding dense 768 dimensions (obligatoire pour pgvector)
+ollama serve
 ollama pull nomic-embed-text
-
-# 2. Modèle de Langage 3.2 Milliards de paramètres (génération sourcée et streamée)
 ollama pull llama3.2:3b
+curl http://127.0.0.1:11434/api/tags
 ```
 
-### 5.4 Installation des Dépendances Frontend
-À la racine du projet :
+Exécuter `ollama serve` dans un terminal dédié si le service n’est pas déjà actif.
+
+## 4. Installer Python et appliquer les migrations
+
 ```powershell
-npm install
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r backend/requirements.txt
+alembic upgrade head
 ```
-Lancement du serveur de développement Vite :
+
+Les dépendances Python du dépôt ne sont pas entièrement verrouillées. Pour une installation reproductible, figer les versions dans un environnement validé.
+
+## 5. Démarrer la pile
+
+La commande Windows suivante exécute la readiness, les migrations, l’API, le worker ARQ et Vite :
+
 ```powershell
-npm run dev
+npm ci
+npm run dev:stack
 ```
-L'interface est accessible sur [http://localhost:3000](http://localhost:3000).
 
-### 5.5 Initialisation du Backend Python (FastAPI)
+Attention : `scripts/start_local_stack.ps1` écoute sur `0.0.0.0`. Pour une instance strictement locale, utiliser les commandes manuelles avec `--host 127.0.0.1` détaillées dans le [README](../README.md#5-démarrer-le-backend-le-worker-et-le-frontend).
+
+## 6. Vérifier le parcours réel
+
 ```powershell
-# Création d'un environnement virtuel Python isolé
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-
-# Installation des dépendances backend (lorsque backend/requirements.txt est présent)
-pip install -r backend/requirements.txt
-
-# Démarrage de l'API FastAPI avec rechargement à chaud
-uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
+curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8000/api/v1/auth/me
 ```
 
----
+Le second appel doit retourner `401` sans session. Ouvrir `http://127.0.0.1:3000`, sélectionner un tenant existant, se connecter avec un compte explicitement configuré, importer un document, attendre `indexed`, puis vérifier les sources et `message.completed`.
 
-## 6. Vérification de la Santé du Système
-
-Une fois l'ensemble des briques démarré, exécutez ces vérifications pour attester de la conformité de l'environnement :
-
-1. **Vérification Frontend :** Ouvrez votre navigateur sur `http://localhost:3000`. Vous devez voir la Landing Page avec le badge `Cluster pgvector Actif (768d)`.
-2. **Vérification In-App TNR (Écran 6) :**
-   - Connectez-vous via l'accès rapide Administrateur (`admin@ragtime.internal`).
-   - Rendez-vous sur « Mon espace RAG » > Onglet **Tests & Évaluation**.
-   - Cliquez sur **« Lancer la Suite de Tests »** : l'ensemble des 29+ TNR doit passer au vert (**100% validé**).
-3. **Vérification Télémétrie & Logs (Écran 5) :**
-   - Consultez l'onglet **Télémétrie & Logs** : les métriques TTFT, débits de tokens et sondes des 4 services doivent répondre favorablement.
-4. **Vérification des Métriques Prometheus :**
-   ```powershell
-   curl -s http://localhost:8000/metrics | Select-String "ragtime_"
-   ```
-
----
-
-## 7. Guide de Dépannage Courant (Troubleshooting)
-
-### Problème 1 : Docker Desktop n'est pas démarré ou le socket est introuvable
-* **Symptôme :** Erreur `error during connect: In the default daemon configuration on Windows, the docker client must be run with elevated privileges`.
-* **Solution :** Lancez Docker Desktop depuis le menu Démarrer de Windows et attendez que l'icône de la baleine dans la barre des tâches passe au vert permanent (« Docker Desktop is running »).
-
-### Problème 2 : Port déjà utilisé (ex: Port 5432 ou 6379 en conflit)
-* **Symptôme :** `bind: address already in use`.
-* **Cause :** Une instance PostgreSQL ou Redis locale native tourne déjà sur votre machine Windows.
-* **Solution :**
-  - Identifiez le processus occupant le port : `netstat -ano | findstr :5432`
-  - Arrêtez le service Windows natif : `Stop-Service postgresql*` ou modifiez le port exposé dans `docker-compose.override.yml`.
-
-### Problème 3 : Ollama renvoie une erreur de connexion sur le port 11434
-* **Symptôme :** `No connection could be made because the target machine actively refused it`.
-* **Solution :** Démarrez Ollama depuis le menu Démarrer ou lancez la commande `ollama serve` dans un terminal dédié.
-
-### Problème 4 : Erreur d'exécution de script PowerShell (`Execution_Policies`)
-* **Symptôme :** `File setup.ps1 cannot be loaded because running scripts is disabled on this system`.
-* **Solution :** Autorisez temporairement l'exécution pour la session :
-  ```powershell
-  Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
-  # Ou lancez avec le flag Bypass :
-  powershell.exe -ExecutionPolicy Bypass -File .\install\setup.ps1
-  ```
-
----
-
-## 8. Contacts & Support Équipe
-
-* **Architecte & Tech Lead :** Référent architecture système et invariants SOLID.
-* **Agent DevOps / MLOps & QA :** Maintenance de `install/setup.ps1`, `docker-compose.yml`, GitHub Actions et suite TNR.
-* **Agent Frontend :** Composants React, streaming SSE et vues graphiques.
+Sur `main`, l’authentification de démo, la concordance des tenants et les contrôles d’autorisation restent à valider. Ne pas exposer cette instance sur un réseau public ni l’utiliser avec des données sensibles avant la levée des blocages documentés dans le README.

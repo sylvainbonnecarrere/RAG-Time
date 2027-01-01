@@ -1,90 +1,234 @@
-# RAGTIME — Plateforme RAG Auto-Hébergée, Souveraine & Multi-Tenant
+# RAG-Time
 
-> **Conception & Architecture :** Bonnecarrere Sylvain  
-> **Version :** 2.0 (2026)  
-> **Statut :** Spécification d'Architecture, Modèle de Sécurité & Plan Front-End  
-> **Runtime :** 100% Local (FastAPI, PostgreSQL 16 + pgvector, Ollama natif, Redis/ARQ, React 19 / Vite 6 / Tailwind CSS v4)
+Bienvenue sur RAG-Time, une application RAG auto-hébergée qui permet de transformer vos documents en réponses sourcées avec des modèles exécutés localement et de garder le contrôle de vos données.
 
----
+> **Installation one-click : en cours de développement.** Les commandes manuelles ci-dessous constituent le parcours de référence pour configurer une instance locale.
+>
+> **Statut :** socle de développement avec possibilité d’utiliser vos propres documents en local. Le code actuel ne constitue pas encore une application de production multi-utilisateur prête à l’emploi.
+>
+> **Licence :** une demande d’ajout de la licence MIT a été préparée pour validation du lead ; aucun fichier `LICENSE` n’est encore présent.
 
-## 1. Vision & Positionnement Produit
+## Fonctionnalités
 
-**RAGTIME** est une plateforme industrielle de *Retrieval-Augmented Generation* (RAG) **strictement auto-hébergée et multi-tenant**, conçue pour les entreprises exigeant une étanchéité absolue de leurs données et une traçabilité totale des synthèses documentaires.
+- Ingestion documentaire, versionnement et empreintes SHA-256.
+- Recherche hybride dense et lexicale, réordonnancement et citations des sources.
+- Streaming des réponses avec Server-Sent Events (SSE).
+- File d’ingestion asynchrone avec Redis et ARQ.
+- Exécution locale des modèles avec Ollama : `llama3.2:3b` pour la génération et `nomic-embed-text` pour les embeddings.
 
-### Les 4 Piliers Fondamentaux
-1. **Souveraineté & Zéro Fuite Cloud :** Exécution 100% locale (Windows 10/WSL2 ou Linux) sans dépendance à des API LLM externes.
-2. **Isolation Multi-Tenant Native :** Cloisonnement mathématique et relationnel dès le modèle de données (PostgreSQL + pgvector).
-3. **Citations Auditables (Zéro Hallucination) :** Chaque affirmation générée est liée à un chunk précis vérifiable (`[Document, p.X]`), avec score de similarité vectoriel et lexical.
-4. **Transparence Algorithmique :** Affichage exclusif des 5 étapes réelles observables du pipeline (*Question reçue → Recherche pgvector → Filtrage tenant → Sources retenues → Streaming SSE*). Aucune simulation de « chaîne de pensée ».
+## Architecture et pipeline
 
----
-
-## 2. Architecture Technique
-
-| Couche | Technologie Retenue | Rôle & Invariants |
+| Couche | Technologie | Usage |
 |---|---|---|
-| **Frontend** | React 19 / Next.js, TypeScript, Tailwind CSS v4 | Dark Mode Premium (#09090b / #121214), types stricts générés depuis OpenAPI, client SSE robuste |
-| **Backend API** | FastAPI (Python 3.12+) | Endpoints REST + SSE, validation Pydantic, isolation par `tenant_id` |
-| **Authentification** | `fastapi-users` | Mots de passe hachés Argon2id, JWT courte durée, adhésions par rôle (Owner, Admin, Member, Viewer) |
-| **Base Relationnelle & Vecteurs** | PostgreSQL 16 + `pgvector` | Table `chunk_embeddings` (HNSW, cosinus, dimension 1024), isolation tenant obligatoire dans le plan SQL |
-| **Moteur LLM & Embedding** | Ollama local natif (Windows/WSL2) | Modèle génératif quantifié local + modèle d'embedding par défaut (`bge-m3`), budget de contexte de 16k tokens mesuré |
-| **Jobs Asynchrones** | `arq` + Redis | File de parsing et chunking sans blocage de l'API. PostgreSQL reste la source de vérité |
-| **Conteneurisation & CI/CD** | Docker Desktop + Compose, GitHub Actions | Déploiement reproductible, CI sans dépendance GPU (tests avec mocks) |
+| Frontend | React, Vite, TypeScript | Interface web et consommation de l’API REST/SSE |
+| Backend | FastAPI, Python 3.12+ | API, authentification de démo, ingestion et chat |
+| Persistance | PostgreSQL 16 + pgvector | Documents, versions, chunks et embeddings |
+| Jobs | Redis + ARQ | Traitement asynchrone de l’ingestion |
+| Inférence | Ollama natif | Génération et embeddings locaux |
 
----
+Le pipeline actuel est le suivant :
 
-## 3. Cartographie des 7 Pages Clés (Validée)
+```text
+Question → embedding → recherche dense pgvector + recherche lexicale PostgreSQL FTS
+→ fusion RRF → réordonnancement → prompt sourcé → streaming SSE
+```
 
-1. **`/` — Landing Page Showcase :** Vitrine Dark Mode Premium, Grille Bento responsive (Ingestion Connectée, Index Vectoriel pgvector, Assistant Sourcé avec citations cliquables).
-2. **`/auth/login` — Authentification & Sélecteur de Tenant :** Connexion Argon2id et étanchéité des espaces de travail.
-3. **`/app/chat` — Console RAG & Assistant Sourcé :** Streaming Server-Sent Events (SSE) avec gestion de reprise `Last-Event-ID` et inspection de chunks.
-4. **`/app/documents` — Ingestion & Versioning Documentaire :** Upload multi-sources (PDF, SQL, Notion, Markdown), statut des jobs ARQ sans écrasement.
-5. **`/app/audit` — Inspecteur de Chunks & Audit Pédagogique (V1.1) :** Exploration des passages, checksums SHA256, métadonnées JSONB et scores RRF.
-6. **`/app/presets` — Studio des Presets RAG (V1.1) :** Configuration immuable des stratégies de chunking, seuil cosinus et repli en cas de contexte insuffisant.
-7. **`/app/observability` — Observabilité & Télémétrie (V1.2) :** Monitoring de la latence TTFT, débit tokens/seconde Ollama, métriques mémoire GPU/RAM.
+Le filtre `tenant_id` est présent dans les requêtes SQL avant la limite de résultats. Cela ne remplace pas les contrôles d’autorisation applicatifs ni une validation RLS sur PostgreSQL réel.
 
----
+Le code appelle la recherche lexicale « BM25 », mais la requête sparse utilise PostgreSQL Full-Text Search (`tsvector` et `ts_rank_cd`). Le réordonnancement essaie l’endpoint `/api/rerank` avec `bge-reranker-base`, puis utilise un score déterministe de repli si ce service est indisponible.
 
-## 4. Dossier de Cadrage & Collaboration Inter-Agents
+Aucun système RAG ne garantit « zéro hallucination ». La qualité doit être évaluée avec un jeu de questions de référence et des métriques de retrieval et de génération ; ces métriques ne sont pas publiées dans cette version de la documentation.
 
-Pour assurer l'alignement strict entre les agents spécialisés, consultez le répertoire `/guide/` :
-- **[`/guide/plans/PLAN_FRONTEND.md`](./guide/plans/PLAN_FRONTEND.md)** : Découpage chronologique en User Stories pour le Frontend, critères d'acceptation par PR, gestion du SSE et des citations.
-- **[`/guide/GUIDE_COLLABORATION_AGENTS.md`](./guide/GUIDE_COLLABORATION_AGENTS.md)** : Règles de collaboration pour les agents Backend, Sécurité, IA/RAG, DevOps et QA (séparation des zones de confiance, contrats OpenAPI et SSE, garde-fous anti-régression).
+## Prérequis
 
----
+- Node.js 20 ou supérieur et npm.
+- Python 3.12 ou supérieur.
+- Docker avec le plugin `docker compose`.
+- Ollama installé et démarré.
+- Ports locaux disponibles : `3000` (frontend), `8000` (API), `5432` (PostgreSQL), `6379` (Redis) et `11434` (Ollama).
 
-## 5. Phase 1 — V1 Réalisée & Vérifiée
+Pour une instance strictement locale, utiliser des bindings loopback (`127.0.0.1`) et ne pas exposer PostgreSQL, Redis ou l’API sur un réseau public.
 
-La Phase 1 - V1 du front-end RAGTIME est pleinement opérationnelle et testée :
-- **US-FRONT-01 (`[VALIDÉ]` — J4-2) :** Contrat OpenAPI strict généré depuis `./openapi.json` via `npm run generate:api` (`openapi-typescript` → `src/contracts/openapi-generated.ts`), types dérivés dans `src/contracts/api-types.ts`, adaptateurs bidirectionnels `src/contracts/adapters.ts` & Architecture Port/Adapter (`ApiClientPort`, `TNR-01`).
-- **US-FRONT-02 :** Isolation Multi-Tenant (`TenantContext`) avec injection systématique du header `X-Tenant-ID`, purge du cache local sur permutation (`TNR-02`) et sessions cookies HTTP-Only (`AuthContext`, `TNR-13`).
-- **US-FRONT-03 :** Ingestion documentaire drag-and-drop avec calcul réel SHA256 Web Crypto API, envoi `multipart/form-data` réel (`rawFile`), détection de versioning `v+1` (`TNR-03`) et suivi des jobs ARQ.
-- **US-FRONT-04 (`[VALIDÉ]` — J4-3) :** Raccordement direct de [apiClient.ts](./src/services/apiClient.ts) (`FetchApiClient` / `MemoryApiClient` via `VITE_API_MODE=real|memory`, proxy Vite `/api` -> `:8000`) et [useSSEStream.ts](./src/hooks/useSSEStream.ts) avec parseur W3C dédié ([sseParser.ts](./src/contracts/sseParser.ts)), reprise `Last-Event-ID` (`TNR-06`) et `AbortController`.
-- **US-FRONT-05 :** Tiroir d'inspection de chunks certifiés avec calcul de similarité cosinus vs seuil et métadonnées JSONB brutes inaltérées (`TNR-05`).
-- **Harnais de Tests :** Tests unitaires Jalon 4 (`contracts.test.ts`, `sseParser.test.ts`, `fetchApiClient.test.ts` — 12/12), banc TNR Python (`scripts/run_tnr_suite.py` — 31/31), et test runner interactif in-app (`LiveTestConsole.tsx` / `inAppTestRunner.ts` — 32/32 dont `TNR-01` et `TNR-06-WIRE`).
+## Configuration locale avec des données réelles
 
----
-
-## 6. Démarrage Rapide & Tests
+### 1. Cloner le projet et créer la configuration
 
 ```bash
-# 1. Cloner le projet et installer les dépendances
-npm install
+git clone https://github.com/sylvainbonnecarrere/RAG-Time.git
+cd RAG-Time
+cp .env.example .env
+```
 
-# 2. Régénérer les contrats TypeScript depuis /openapi.json (Single Source of Truth)
-npm run generate:api
+Sous PowerShell, remplacer la dernière commande par :
 
-# 3. Lancer la validation des types TypeScript et compiler l'application
+```powershell
+Copy-Item .env.example .env
+```
+
+Ouvrir `.env` et adapter au moins les valeurs suivantes :
+
+| Variable | Configuration locale attendue |
+|---|---|
+| `RAGTIME_ENV` | `development` pour un poste de développement |
+| `SECRET_KEY` | Une clé secrète aléatoire, différente de la valeur du gabarit |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Les identifiants de la base locale, avec un mot de passe fort |
+| `DATABASE_URL` | `postgresql+asyncpg://<utilisateur>:<mot-de-passe>@127.0.0.1:5432/<base>` |
+| `REDIS_URL` | `redis://127.0.0.1:6379/0` pour les processus sur l’hôte |
+| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` pour les processus sur l’hôte |
+| `OLLAMA_LLM_MODEL` | `llama3.2:3b` |
+| `OLLAMA_EMBED_MODEL` | `nomic-embed-text` |
+| `VITE_API_MODE` | `real` pour utiliser le backend au lieu du client mémoire |
+| `VITE_API_BASE_URL` | `/api/v1` avec le proxy Vite |
+| `VITE_BACKEND_ORIGIN` | `http://127.0.0.1:8000` |
+| `BACKEND_CORS_ORIGINS` | `["http://127.0.0.1:3000","http://localhost:3000"]` |
+| `RAGTIME_DEMO_PASSWORD` | Uniquement pour une démo locale explicitement configurée ; laisser vide pour désactiver ces comptes |
+
+Encoder les caractères spéciaux du mot de passe dans `DATABASE_URL`. Ne jamais committer `.env` ni recopier ses valeurs dans les logs ou la documentation.
+
+La migration initiale suppose actuellement les identifiants `ragtime` et `ragtime_db` ; adapter le code avant de changer ces noms.
+
+Les processus conteneurisés utilisent les noms de services `postgresql` et `redis`, et `host.docker.internal` pour joindre Ollama depuis un conteneur. Ne pas réutiliser sans adaptation les URL `127.0.0.1` dans les conteneurs.
+
+Certaines variables du gabarit ne pilotent pas le cœur applicatif sur cette version, notamment `ENFORCE_TENANT_RLS`, `STRICT_SECURE_COOKIES`, `REDIS_HOST`, `PROMETHEUS_PORT` et `ALERTMANAGER_PORT`. `POSTGRES_HOST` n’est utilisé que par les scripts de backup/restore. Vérifier chaque variable avant de considérer qu’un contrôle est actif.
+
+### 2. Démarrer PostgreSQL et Redis en local
+
+Le Compose publié sur `main` publie les ports sur toutes les interfaces par défaut. Pour limiter l’infrastructure au loopback, définir les ports d’hôte avec une adresse explicite.
+
+Sous Bash :
+
+```bash
+POSTGRES_PORT=127.0.0.1:5432 REDIS_PORT=127.0.0.1:6379 \
+  docker compose -f docker-compose.yml up -d postgresql redis
+```
+
+Sous PowerShell :
+
+```powershell
+$env:POSTGRES_PORT = "127.0.0.1:5432"
+$env:REDIS_PORT = "127.0.0.1:6379"
+docker compose -f docker-compose.yml up -d postgresql redis
+```
+
+Vérifier les conteneurs :
+
+```bash
+docker compose -f docker-compose.yml ps
+```
+
+Le script `docker/postgres/init.sql` initialise le schéma et les données de démonstration lors de la première initialisation du volume PostgreSQL. Pour une base existante, vérifier l’état avec `alembic current` avant d’appliquer de nouvelles migrations.
+
+### 3. Préparer Ollama
+
+Dans un terminal dédié :
+
+```bash
+ollama serve
+```
+
+Puis télécharger les modèles requis :
+
+```bash
+ollama pull nomic-embed-text
+ollama pull llama3.2:3b
+curl http://127.0.0.1:11434/api/tags
+```
+
+Le téléchargement initial nécessite une connexion réseau. L’inférence et les embeddings utilisent ensuite le modèle local, sans appel à une API LLM externe.
+
+### 4. Installer les dépendances Python et appliquer les migrations
+
+Sous Bash :
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements.txt
+alembic upgrade head
+```
+
+Sous PowerShell :
+
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r backend/requirements.txt
+alembic upgrade head
+```
+
+Le fichier `backend/requirements.txt` actuel contient des contraintes minimales, pas un verrouillage complet des versions. Pour une installation reproductible, figer les dépendances dans un environnement ou un fichier de verrouillage validé.
+
+### 5. Démarrer le backend, le worker et le frontend
+
+Dans un premier terminal, avec l’environnement Python activé :
+
+```bash
+uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+```
+
+Dans un deuxième terminal, avec l’environnement Python activé :
+
+```bash
+# Bash
+PYTHONPATH=backend python -m arq app.core.worker.WorkerSettings
+```
+
+Sous PowerShell :
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path + "\backend"
+python -m arq app.core.worker.WorkerSettings
+```
+
+Dans un troisième terminal :
+
+```bash
+npm ci
+npx vite --host 127.0.0.1 --port 3000
+```
+
+Le script npm `dev` écoute par défaut sur `0.0.0.0` ; la commande Vite ci-dessus est préférée pour une instance strictement locale. Sur Windows, `npm run dev:stack` peut lancer les migrations, l’API, le worker et Vite, mais ce script utilise également `0.0.0.0` et ne remplace pas une installation one-click multi-OS validée.
+
+### 6. Vérifier le parcours avec vos documents
+
+```bash
+curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8000/api/v1/auth/me
+```
+
+Le second appel doit retourner `401` sans session. Ouvrir ensuite `http://127.0.0.1:3000`, sélectionner un tenant existant, se connecter avec un compte explicitement configuré, importer un document, attendre que son job soit `indexed`, puis vérifier les sources et l’événement `message.completed` du chat.
+
+Le compte de démo et le tenant actif doivent être cohérents ; les membreships et les droits d’accès restent à valider. Sur cette version de `main`, l’authentification reste une démo et ce parcours doit être validé avec les vrais services avant tout usage avec des données sensibles.
+
+## Limites avant une mise en production
+
+Les points suivants restent des blocages sur `main` :
+
+- Les comptes `admin@ragtime.local` et `auditeur@ragtime.local` sont des comptes de démo conditionnés par `RAGTIME_DEMO_PASSWORD` ; il n’y a pas de stockage utilisateur de production dans cette version.
+- `backend/app/api/deps.py` accepte encore un fallback `Authorization: Bearer`. Les routes de chat ne déclarent pas de dépendance `current_user`, et la vérification `X-Tenant-ID` compare seulement le header au payload.
+- Les routes tenants, documents et presets ne sont pas toutes protégées par des contrôles d’authentification et de membership équivalents à ceux attendus pour un usage multi-utilisateur.
+- `backend/app/core/database.py` capture certaines erreurs de `SET ROLE`/`RESET ROLE` et continue l’exécution. La RLS doit être testée avec PostgreSQL réel et doit être fail-closed.
+- Le Compose et `.env.example` contiennent des valeurs par défaut et des publications réseau à durcir. Les dépendances Python ne sont pas entièrement verrouillées.
+- Aucun résultat chiffré de Recall@k, MRR, nDCG, fidélité ou taux d’abstention n’est fourni ici. Les tests avec mocks ne remplacent pas une évaluation RAG ni une validation d’intégration.
+
+## Tests et contrôles
+
+Avec les dépendances installées et les services de test disponibles :
+
+```bash
+npm ci
 npm run lint
 npm run build
+npm run test:in-app
 
-# 4. Exécuter la suite TNR automatisée (31/31)
-python scripts/run_tnr_suite.py
-
-# 5. Lancer la pile locale complète (FastAPI :8000 + Worker ARQ + Frontend Vite :3000 en mode réel)
-npm run dev:stack
-
-# 6. Ou lancer uniquement le Frontend (connecté via .env à VITE_API_MODE=real, ou mode mock sans backend)
-npm run dev       # Vite sur :3000 (mode réel via .env -> proxy /api vers :8000)
-npm run dev:mock  # Vite sur :3000 (mode mémoire autonome sans backend)
+pytest backend/tests/ -v
+ruff check backend/
+mypy backend/ --ignore-missing-imports
 ```
+
+Les tests backend attendent PostgreSQL et Redis ; Ollama peut être mocké pour la CI. Une validation réelle du parcours chunks → chat nécessite les services réels et leurs artefacts.
+
+## Documentation complémentaire
+
+- [Cadrage de l’installateur](./guide/installateur/README.md)
+- [Guide d’installation Windows](./install/install.md)
